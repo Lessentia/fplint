@@ -128,7 +128,13 @@ impl Settings {
 
     pub fn apply_rules(&self, findings: &mut Vec<Finding>) {
         findings.retain_mut(|f| match self.rules.get(&f.rule) {
-            _ if matches!(f.rule.as_str(), "syntax-error" | "survived-mutant" | "failed-to-fail-on-base") => true,
+            _ if matches!(
+                f.rule.as_str(),
+                "syntax-error" | "survived-mutant" | "failed-to-fail-on-base"
+            ) =>
+            {
+                true
+            }
             None if self.profile == Profile::Autoregressive && f.rule == "struct-lifetime" => false,
             None if f.rule == "long-chain" => self.profile == Profile::Strict,
             None => true,
@@ -158,7 +164,9 @@ impl Settings {
                     "exclude" => config.exclude = value.strings()?,
                     "pure_dirs" => config.pure.pure_dirs = value.strings()?,
                     "pure_crates" => config.pure.pure_crates = value.strings()?,
-                    "pure_crate_allowlist" => config.pure.pure_crate_allowlist = Some(value.strings()?),
+                    "pure_crate_allowlist" => {
+                        config.pure.pure_crate_allowlist = Some(value.strings()?)
+                    }
                     "forbidden_io_crates" => config.pure.forbidden_io_crates = value.strings()?,
                     "chain_limit" => config.chain_limit = value.integer()?,
                     "token_budget" => config.token_budget = value.integer()?,
@@ -344,7 +352,11 @@ fn document(src: &str) -> Result<BTreeMap<String, Value>, String> {
         } else {
             let k = key(&mut tokens)?;
             need(&mut tokens, '=')?;
-            insert(&mut result, format!("{prefix}{k}"), read_value(&mut tokens, 0)?)?;
+            insert(
+                &mut result,
+                format!("{prefix}{k}"),
+                read_value(&mut tokens, 0)?,
+            )?;
         }
         if tokens.peek().is_some() {
             need(&mut tokens, '\n')?;
@@ -353,11 +365,7 @@ fn document(src: &str) -> Result<BTreeMap<String, Value>, String> {
     Ok(result)
 }
 
-pub(crate) fn clippy_toml_has_entry(
-    src: &str,
-    setting: &str,
-    path: &str,
-) -> Result<bool, String> {
+pub(crate) fn clippy_toml_has_entry(src: &str, setting: &str, path: &str) -> Result<bool, String> {
     let table = document(src)?;
     Ok(match table.get(setting) {
         Some(Value::Array(a)) => a.iter().any(|v| {
@@ -378,13 +386,18 @@ pub fn audit_clippy_toml(content: Option<&str>) -> Vec<DoctorIssue> {
     };
     let required = [
         ("disallowed-types", "std::cell::RefCell"),
-        ("disallowed-methods", "core::result::Result::unwrap_or_default"),
+        (
+            "disallowed-methods",
+            "core::result::Result::unwrap_or_default",
+        ),
     ];
     let mut issues = Vec::new();
     for (setting, path) in required {
         match clippy_toml_has_entry(src, setting, path) {
             Ok(true) => {}
-            Ok(false) => issues.push(DoctorIssue(format!("clippy.toml: {setting} missing {path}"))),
+            Ok(false) => issues.push(DoctorIssue(format!(
+                "clippy.toml: {setting} missing {path}"
+            ))),
             Err(e) => return vec![DoctorIssue(format!("clippy.toml: {e}"))],
         }
     }

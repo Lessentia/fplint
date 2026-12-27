@@ -73,13 +73,19 @@ fn release_map_compresses_src() {
     let start = Instant::now();
     let map = run(&exe, root, &["map", "src"]);
     let latency = start.elapsed();
-    assert!(map.contains("src/domain/context.rs [PURE-DIR heuristic]") && map.contains("fn main()"));
+    assert!(
+        map.contains("src/domain/context.rs [PURE-DIR heuristic]") && map.contains("fn main()")
+    );
     assert!(
         bytes >= 8 * u64::try_from(map.len()).unwrap(),
         "{bytes}/{}",
         map.len()
     );
-    eprintln!("map: {bytes}/{} bytes, map_ms={:.3}", map.len(), latency.as_secs_f64() * 1000.0);
+    eprintln!(
+        "map: {bytes}/{} bytes, map_ms={:.3}",
+        map.len(),
+        latency.as_secs_f64() * 1000.0
+    );
 }
 
 struct Fixture(PathBuf);
@@ -179,7 +185,10 @@ fn graph_and_enriched_context_trace_callers_callees_and_transitive_effects() {
     // 1. `fplint graph` overview compact + JSON reports the transitive leak.
     let overview = run(bin, &dir.0, &["graph"]);
     assert!(overview.contains("1 leaks"), "{overview}");
-    assert!(overview.contains("LEAK src/domain/price.rs:2"), "{overview}");
+    assert!(
+        overview.contains("LEAK src/domain/price.rs:2"),
+        "{overview}"
+    );
     let overview_json = run(bin, &dir.0, &["graph", "--format", "json"]);
     let parsed = json::parse(&overview_json).unwrap();
     assert_eq!(parsed.get("leaks").unwrap().items().len(), 1);
@@ -189,14 +198,22 @@ fn graph_and_enriched_context_trace_callers_callees_and_transitive_effects() {
     assert!(sym.contains("TRANSITIVE:std::fs"), "{sym}");
     assert!(sym.contains("helper::current_rate"), "{sym}");
     assert!(sym.contains("quote_runs"), "{sym}");
-    let by_loc = run(bin, &dir.0, &["graph", "src/helper.rs:3", "--format", "json"]);
+    let by_loc = run(
+        bin,
+        &dir.0,
+        &["graph", "src/helper.rs:3", "--format", "json"],
+    );
     assert_eq!(json::parse(&by_loc).unwrap().items().len(), 1);
 
     // 3. Enriched `fplint context` includes effect status, callees, and fits within budget.
     let ctx = run(bin, &dir.0, &["context", "src/domain/price.rs:2"]);
     assert!(ctx.contains("effects: transitive(std::fs"), "{ctx}");
     assert!(ctx.contains("callees:"), "{ctx}");
-    assert!(ctx.len() <= 800, "context exceeded 800B budget: {}", ctx.len());
+    assert!(
+        ctx.len() <= 800,
+        "context exceeded 800B budget: {}",
+        ctx.len()
+    );
 
     // 4. `fplint --no-clippy` flags `pure-transitive-effect` with exit code 1.
     let leak_check = Command::new(bin)

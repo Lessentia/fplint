@@ -116,7 +116,10 @@ pub struct Config {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-#[expect(clippy::large_enum_variant, reason = "the CLI constructs one command per process and owns its configuration inline")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the CLI constructs one command per process and owns its configuration inline"
+)]
 pub enum Command {
     Run(Config),
     Help,
@@ -202,11 +205,7 @@ fn action(rest: &mut std::iter::Peekable<std::slice::Iter<'_, String>>) -> Resul
         Some("review") => {
             rest.next();
             let has_spec = rest.peek().is_some_and(|s| !s.starts_with('-'));
-            let spec = if has_spec {
-                rest.next().cloned()
-            } else {
-                None
-            };
+            let spec = if has_spec { rest.next().cloned() } else { None };
             Action::Review(spec)
         }
         Some("stats") => {
@@ -265,7 +264,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             }
             "--jobs" if cfg.action == Action::Verify => {
                 let raw = value_of("--jobs")?;
-                cfg.jobs = Some(raw.parse().map_err(|_| "--jobs requires a positive integer")?);
+                cfg.jobs = Some(
+                    raw.parse()
+                        .map_err(|_| "--jobs requires a positive integer")?,
+                );
             }
             "--counterfactual" if cfg.action == Action::Verify => {
                 cfg.flags.insert(Flag::Counterfactual);
@@ -298,7 +300,11 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--format" => cfg.format = parse_format(&value_of("--format")?)?,
             "--profile" => cfg.profile = Some(Profile::parse(&value_of("--profile")?)?),
             "--budget" => {
-                cfg.budget = Some(value_of("--budget")?.parse().map_err(|_| "invalid --budget")?);
+                cfg.budget = Some(
+                    value_of("--budget")?
+                        .parse()
+                        .map_err(|_| "invalid --budget")?,
+                );
             }
             "--telemetry" => cfg.telemetry = Some(value_of("--telemetry")?),
             "--no-clippy" => cfg.run_clippy = false,
@@ -419,7 +425,10 @@ impl Config {
 
 pub fn parse_os(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Command, String> {
     let strings = args
-        .map(|arg| arg.into_string().map_err(|_| "non-UTF-8 argument".to_owned()))
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "non-UTF-8 argument".to_owned())
+        })
         .collect::<Result<Vec<_>, _>>()?;
     parse(&strings)
 }
@@ -503,7 +512,11 @@ mod tests {
 
     #[test]
     fn bad_input_is_an_error_not_a_default() {
-        let owned = |args: &[&str]| args.iter().map(|a| (*a).to_string()).collect::<Vec<String>>();
+        let owned = |args: &[&str]| {
+            args.iter()
+                .map(|a| (*a).to_string())
+                .collect::<Vec<String>>()
+        };
         assert!(parse(&owned(&["--chain", "many"])).is_err());
         assert!(parse(&owned(&["--base"])).is_err());
         assert!(parse(&owned(&["--wat"])).is_err());
@@ -512,7 +525,11 @@ mod tests {
 
     #[test]
     fn review_flags_and_conflict_validation() {
-        let owned = |args: &[&str]| args.iter().map(|a| (*a).to_string()).collect::<Vec<String>>();
+        let owned = |args: &[&str]| {
+            args.iter()
+                .map(|a| (*a).to_string())
+                .collect::<Vec<String>>()
+        };
         let cfg = run(&[
             "review",
             "--format",

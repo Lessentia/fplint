@@ -1,6 +1,6 @@
 //! Filesystem and subprocess boundary for the verification oracle.
-mod contracts;
 mod context_cmd;
+mod contracts;
 pub mod domain;
 mod events;
 mod git;
@@ -47,7 +47,10 @@ fn run(cli: &Config) -> ExitCode {
     if matches!(cli.action, Action::Review(_)) {
         return review_cmd::run(cli);
     }
-    if matches!(cli.action, Action::Map | Action::Context(_) | Action::Graph(_)) {
+    if matches!(
+        cli.action,
+        Action::Map | Action::Context(_) | Action::Graph(_)
+    ) {
         return context_cmd::run(cli);
     }
     if let Action::Stats(path) = &cli.action {
@@ -143,8 +146,10 @@ fn execute(
         .as_ref()
         .map(|m| m.workspace_root.as_path())
         .or_else(|| {
-            cwd.ancestors().find(|p| (local_file_check && p.join("fplint.toml").is_file())
-                || (cli.action == Action::Check && p.join(".fplint-seal.json").is_file()))
+            cwd.ancestors().find(|p| {
+                (local_file_check && p.join("fplint.toml").is_file())
+                    || (cli.action == Action::Check && p.join(".fplint-seal.json").is_file())
+            })
         })
         .unwrap_or(&cwd);
     if cli.action == Action::Init {
@@ -166,7 +171,8 @@ fn execute(
         cli.action == Action::Doctor,
         r,
     )?;
-    let resolved = resolve_pure_boundary_graph(cli, manifest.as_deref(), meta.as_ref(), &dirs, &s, r)?;
+    let resolved =
+        resolve_pure_boundary_graph(cli, manifest.as_deref(), meta.as_ref(), &dirs, &s, r)?;
     if cli.action == Action::Doctor {
         doctor(root, &dirs, &s, resolved.as_ref(), r)?;
     } else {
@@ -248,7 +254,11 @@ fn workspace(manifest: &Path) -> Result<WorkspaceMeta, String> {
     let src = fs::read_to_string(manifest).map_err(|e| e.to_string())?;
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
-    if root.ancestors().skip(1).any(|p| p.join("Cargo.toml").exists()) {
+    if root
+        .ancestors()
+        .skip(1)
+        .any(|p| p.join("Cargo.toml").exists())
+    {
         return cargo_workspace(manifest);
     }
     if let Some(meta) = metadata::single_package(manifest, &src, target.clone()) {
@@ -674,8 +684,14 @@ fn scan(
             .join(", ");
     }
     let config_root = meta.map(|m| m.workspace_root.as_path()).unwrap_or(cwd);
-    let excluded: Vec<_> = settings.exclude.iter().map(|p| config_root.join(p))
-        .filter(|p| !cli.flags.contains(&Flag::ExplicitPaths) || !roots.iter().any(|root| root.starts_with(p)))
+    let excluded: Vec<_> = settings
+        .exclude
+        .iter()
+        .map(|p| config_root.join(p))
+        .filter(|p| {
+            !cli.flags.contains(&Flag::ExplicitPaths)
+                || !roots.iter().any(|root| root.starts_with(p))
+        })
         .collect();
     let changed = if cli.action == Action::Check
         && !cli.run_clippy
@@ -759,7 +775,15 @@ fn scan(
         &excluded,
         settings,
     )?;
-    check_sources(sources, &context_sources, (cwd, meta), cli, settings, r, snapshots)
+    check_sources(
+        sources,
+        &context_sources,
+        (cwd, meta),
+        cli,
+        settings,
+        r,
+        snapshots,
+    )
 }
 
 #[expect(
@@ -784,10 +808,16 @@ fn load_cross_file_context(
     let mut roots = BTreeSet::new();
     for ((name, _), path) in sources.iter().zip(source_paths) {
         if rules::is_pure_path(name, &settings.pure.pure_dirs) {
-            let root = path.ancestors().skip(1)
+            let root = path
+                .ancestors()
+                .skip(1)
                 .find(|p| p.join("Cargo.toml").is_file() || p.join("fplint.toml").is_file())
                 .unwrap_or(config_root);
-            if !settings.exclude.iter().any(|ex| path.starts_with(root.join(ex))) {
+            if !settings
+                .exclude
+                .iter()
+                .any(|ex| path.starts_with(root.join(ex)))
+            {
                 roots.insert(root);
             }
         }
@@ -800,9 +830,25 @@ fn load_cross_file_context(
         let mut all_excluded = excluded.to_vec();
         all_excluded.extend(settings.exclude.iter().map(|ex| root.join(ex)));
         if cli.scope == Scope::Staged {
-            extra.extend(load_staged_siblings(root, cwd, config_root, dirs, meta, &all_excluded, &known)?);
+            extra.extend(load_staged_siblings(
+                root,
+                cwd,
+                config_root,
+                dirs,
+                meta,
+                &all_excluded,
+                &known,
+            )?);
         } else {
-            collect_files(root, dirs, meta, &all_excluded, &mut sibling_files, &mut visited, false)?;
+            collect_files(
+                root,
+                dirs,
+                meta,
+                &all_excluded,
+                &mut sibling_files,
+                &mut visited,
+                false,
+            )?;
         }
     }
     for path in sibling_files {
@@ -832,7 +878,9 @@ fn load_staged_siblings(
     let Some(repo_root) = project_root.ancestors().find(|p| p.join(".git").exists()) else {
         return Ok(Vec::new());
     };
-    let rel_root = project_root.strip_prefix(repo_root).unwrap_or(Path::new(""));
+    let rel_root = project_root
+        .strip_prefix(repo_root)
+        .unwrap_or(Path::new(""));
     let mut cmd = Process::new("git");
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
         .current_dir(repo_root)
@@ -922,8 +970,13 @@ fn check_sources(
         .iter()
         .any(|(name, _)| !rules::is_pure_path(name, &settings.pure.pure_dirs));
     let leak_hits = if has_pure && has_shell {
-        let graph = context_cmd::graph_with_metadata(workspace.0, &all_sources, settings,
-            &domain::seal::SealManifest::default(), workspace.1);
+        let graph = context_cmd::graph_with_metadata(
+            workspace.0,
+            &all_sources,
+            settings,
+            &domain::seal::SealManifest::default(),
+            workspace.1,
+        );
         graph.leak_hits_by_file()
     } else {
         std::collections::BTreeMap::new()
@@ -1044,8 +1097,9 @@ fn run_clippy(
     r: &mut Report,
 ) -> Result<(), String> {
     if cli.scope == Scope::Staged {
-        checked(Process::new("git").args(["diff-files", "--quiet", "--"]))
-            .map_err(|e| format!("Clippy requires the working tree to match the index for --staged: {e}"))?;
+        checked(Process::new("git").args(["diff-files", "--quiet", "--"])).map_err(|e| {
+            format!("Clippy requires the working tree to match the index for --staged: {e}")
+        })?;
     }
     let output = Process::new("cargo")
         .args(["clippy", "--message-format=json"])
@@ -1067,7 +1121,8 @@ fn run_clippy(
             .lines()
             .filter_map(repair::RustcMessage::parse)
             .filter(|d| {
-                d.level == lints::Level::Error && d.code.as_deref().is_none_or(|c| c.starts_with('E'))
+                d.level == lints::Level::Error
+                    && d.code.as_deref().is_none_or(|c| c.starts_with('E'))
             })
             .collect();
         if !messages.is_empty() {

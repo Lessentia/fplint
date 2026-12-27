@@ -77,8 +77,11 @@ impl Mutant {
 }
 fn binary_operand(s: &Syntax, i: usize) -> bool {
     let prev = s.text(i.saturating_sub(1));
-    !matches!(prev, "return" | "if" | "while" | "let" | "mut" | "as" | "match")
-        && (matches!(prev, ")" | "]" | "?") || prev.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+    !matches!(
+        prev,
+        "return" | "if" | "while" | "let" | "mut" | "as" | "match"
+    ) && (matches!(prev, ")" | "]" | "?")
+        || prev.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
 }
 fn operator(s: &Syntax, i: usize) -> Option<(usize, &'static str, &'static str)> {
     let t = s.tokens.get(i)?;
@@ -130,7 +133,14 @@ fn candidate(s: &Syntax, i: usize) -> Option<(usize, &'static str, &'static str)
         _ => operator(s, i),
     }
 }
-fn make(file: &str, src: &str, s: &Syntax, start: usize, end: usize, edit: (&str, &str)) -> Option<Mutant> {
+fn make(
+    file: &str,
+    src: &str,
+    s: &Syntax,
+    start: usize,
+    end: usize,
+    edit: (&str, &str),
+) -> Option<Mutant> {
     let a = s.tokens.get(start)?;
     let b = s.tokens.get(end)?;
     Some(Mutant {
@@ -147,11 +157,17 @@ fn make(file: &str, src: &str, s: &Syntax, start: usize, end: usize, edit: (&str
 fn guard(s: &Syntax, i: usize, src: &str, changed: &BTreeSet<usize>, file: &str) -> Option<Mutant> {
     let start = i + 1;
     let open = s.body_open(start)?;
-    if open == start || s.text(open + 1) != "return" || s.text(open + 2) != "Err" || s.text(open + 3) != "(" {
+    if open == start
+        || s.text(open + 1) != "return"
+        || s.text(open + 2) != "Err"
+        || s.text(open + 3) != "("
+    {
         return None;
     }
     let span = s.tokens.get(start..open)?;
-    if span.iter().any(|t| !changed.contains(&t.line) || t.text == "let")
+    if span
+        .iter()
+        .any(|t| !changed.contains(&t.line) || t.text == "let")
         || s.excluded.get(start..open)?.contains(&true)
     {
         return None;
@@ -204,7 +220,8 @@ pub fn generate_mutants(file: &str, src: &str, changed_lines: &[usize]) -> Vec<M
                 i = next;
                 continue;
             }
-            if s.excluded.get(i) == Some(&false) && s.tokens.get(i).is_some_and(|t| changed.contains(&t.line))
+            if s.excluded.get(i) == Some(&false)
+                && s.tokens.get(i).is_some_and(|t| changed.contains(&t.line))
             {
                 if s.text(i) == "if" {
                     mutants.extend(guard(&s, i, src, &changed, file));
@@ -258,11 +275,13 @@ fn atom_end(s: &Syntax, start: usize) -> Option<usize> {
     loop {
         end = match s.text(end) {
             "(" | "[" => s.mate(end)? + 1,
-            ":" if s.tokens.get(end).zip(s.tokens.get(end + 1)).is_some_and(|(a, b)| {
-                a.end == b.start && b.text == ":"
-            }) && s
-                .text(end + 2)
-                .starts_with(|ch: char| ch.is_alphanumeric() || ch == '_') =>
+            ":" if s
+                .tokens
+                .get(end)
+                .zip(s.tokens.get(end + 1))
+                .is_some_and(|(a, b)| a.end == b.start && b.text == ":")
+                && s.text(end + 2)
+                    .starts_with(|ch: char| ch.is_alphanumeric() || ch == '_') =>
             {
                 end + 3
             }
@@ -333,7 +352,8 @@ fn schema_edit(src: &str, s: &Syntax, mutant: &Mutant, id: usize) -> Option<Sche
         mutant.byte_start - span.start..mutant.byte_end - span.start,
         &mutant.replacement,
     );
-    let guard = span == (mutant.byte_start..mutant.byte_end) && mutant.replacement.starts_with("!(");
+    let guard =
+        span == (mutant.byte_start..mutant.byte_end) && mutant.replacement.starts_with("!(");
     let module_depth = s
         .modules
         .iter()
@@ -370,11 +390,18 @@ pub(crate) fn instrument(src: &str, mut edits: Vec<SchemaEdit>) -> String {
     edits.sort_unstable_by_key(|edit| std::cmp::Reverse(edit.span.start));
     for edit in edits {
         let original = &src[edit.span.clone()];
-        let selector = format!("{}{helper}({})", "super::".repeat(edit.module_depth), edit.id);
+        let selector = format!(
+            "{}{helper}({})",
+            "super::".repeat(edit.module_depth),
+            edit.id
+        );
         let expression = if edit.guard {
             format!("({original}) ^ {selector}")
         } else {
-            format!("if {selector} {{ {} }} else {{ {original} }}", edit.replacement)
+            format!(
+                "if {selector} {{ {} }} else {{ {original} }}",
+                edit.replacement
+            )
         };
         result.replace_range(edit.span, &expression);
     }
@@ -403,7 +430,8 @@ pub fn summarize_mutations(results: Vec<(Mutant, MutationOutcome)>) -> MutationR
         }
     }
     report.survived = report.surviving_mutants.len();
-    report.survival_rate_pct = super::telemetry::percent(report.survived, report.survived + report.killed);
+    report.survival_rate_pct =
+        super::telemetry::percent(report.survived, report.survived + report.killed);
     report
 }
 pub fn counterfactual_result(base: TestRun, new: TestRun) -> CounterfactualResult {
@@ -480,7 +508,12 @@ mod verification {
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(all.as_bytes()).unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(all.as_bytes())
+            .unwrap();
         assert!(child.wait().unwrap().success());
     }
     #[test]
@@ -591,7 +624,11 @@ fn item_key(s: &Syntax, item: &std::ops::Range<usize>) -> Vec<String> {
 
 /// Owns I₀ + T₁. Keep integration test crates whole. For mixed sources remove the
 /// base test items, then insert candidate items into the corresponding inline module.
-pub fn prior_implementation(file: &str, old: Option<&str>, new: Option<&str>) -> PriorImplementation {
+pub fn prior_implementation(
+    file: &str,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> PriorImplementation {
     let before = old.unwrap_or_default();
     let after = new.unwrap_or_default();
     let base = Syntax::new(before);
@@ -627,7 +664,8 @@ pub fn prior_implementation(file: &str, old: Option<&str>, new: Option<&str>) ->
         let insert = if path.is_empty() {
             before.len()
         } else if let Some((_, body)) = base.modules.iter().find(|(_, r)| {
-            module_path(&base, r.start) == path && !base.test_items.iter().any(|i| i.contains(&r.start))
+            module_path(&base, r.start) == path
+                && !base.test_items.iter().any(|i| i.contains(&r.start))
         }) {
             base.tokens[body.end].start
         } else {

@@ -11,12 +11,12 @@ pub mod report;
 pub mod rules;
 
 pub mod config;
-pub mod metadata;
-pub mod repair;
-pub mod mutate;
-pub mod telemetry;
-pub mod seal;
-pub mod sigindex;
 pub mod context;
 pub mod graph;
+pub mod metadata;
+pub mod mutate;
+pub mod repair;
 pub mod review;
+pub mod seal;
+pub mod sigindex;
+pub mod telemetry;

@@ -358,12 +358,16 @@ mod tests {
     }
 
     fn idents(src: &str) -> Vec<String> {
-        lex(src).iter().filter_map(|t| t.ident().map(str::to_string)).collect()
+        lex(src)
+            .iter()
+            .filter_map(|t| t.ident().map(str::to_string))
+            .collect()
     }
 
     #[test]
     fn comments_and_strings_hide_their_content() {
-        let src = "let a = \"std::fs\"; // std::fs\n/* std /* nested */ fs */ let b = r#\"x \" y\"#;";
+        let src =
+            "let a = \"std::fs\"; // std::fs\n/* std /* nested */ fs */ let b = r#\"x \" y\"#;";
         assert_eq!(idents(src), vec!["let", "a", "let", "b"]);
     }
 

@@ -16,79 +16,455 @@ use std::{
 /// kept in JSON as `Low` tier (since methods like `Option::map(f)` or `Vec::clone()` may
 /// invoke user closures or trait impls) and folded in compact output.
 const LOW_SIGNAL_STD_METHODS: &[&str] = &[
-    "new", "default", "from", "into", "try_from", "try_into", "clone", "len", "is_empty",
-    "push", "push_str", "pop", "get", "get_mut", "insert", "remove", "contains", "contains_key",
-    "entry", "or_default", "or_insert", "or_insert_with", "iter", "iter_mut", "into_iter",
-    "keys", "values", "map", "filter", "filter_map", "flat_map", "flatten", "collect", "next",
-    "peek", "peekable", "unwrap", "expect", "ok", "err", "as_str", "as_ref", "as_mut",
-    "as_deref", "as_deref_mut", "as_bytes", "as_slice", "as_mut_slice", "as_ptr", "as_mut_ptr",
-    "as_os_str", "as_path", "to_string", "to_owned", "to_vec", "to_str", "to_string_lossy",
-    "to_path_buf", "to_ascii_lowercase", "to_ascii_uppercase", "to_lowercase", "to_uppercase",
-    "fmt", "eq", "ne", "cmp", "partial_cmp", "hash", "drop", "first", "first_mut", "last",
-    "last_mut", "sort", "sort_by",
-    "sort_by_key", "sort_unstable", "dedup", "dedup_by", "extend", "extend_from_slice", "clear",
-    "drain", "retain", "split", "split_once", "rsplit_once", "split_whitespace",
-    "split_terminator", "rsplit", "trim", "trim_start", "trim_end", "trim_start_matches",
-    "trim_end_matches", "join", "lines", "chars", "char_indices", "bytes", "is_some",
-    "is_some_and", "is_none", "is_ok", "is_ok_and", "is_err", "is_err_and", "ok_or",
-    "ok_or_else", "map_err", "map_or", "map_or_else", "and_then", "or_else", "or", "and",
-    "then", "then_some", "unwrap_or", "unwrap_or_else", "unwrap_or_default", "into_inner",
-    "into_boxed_slice", "into_bytes", "into_string", "min", "max", "clamp", "starts_with",
-    "ends_with", "strip_prefix", "strip_suffix", "replace", "replace_range", "find", "rfind",
-    "position", "rposition", "any", "all", "fold", "try_fold", "reduce", "zip", "chain",
-    "enumerate", "take", "take_while", "skip", "skip_while", "step_by", "rev", "cloned",
-    "copied", "count", "sum", "nth", "windows", "chunks", "chunks_exact", "partition_point",
-    "binary_search", "binary_search_by", "with_capacity", "reserve", "capacity", "resize",
-    "swap", "swap_remove", "truncate", "splice", "copy_from_slice", "clone_from_slice", "fill",
-    "repeat", "saturating_add", "saturating_sub", "saturating_mul", "checked_add",
-    "checked_sub", "checked_mul", "checked_div", "wrapping_add", "wrapping_sub", "wrapping_mul",
-    "div_ceil", "abs_diff", "is_ascii", "is_ascii_alphabetic", "is_ascii_alphanumeric",
-    "is_ascii_digit", "is_ascii_uppercase", "is_ascii_lowercase", "is_ascii_whitespace",
-    "is_alphabetic", "is_alphanumeric", "is_whitespace", "is_numeric", "parent", "file_name",
-    "extension", "file_stem", "display", "ancestors", "components", "with_extension",
+    "new",
+    "default",
+    "from",
+    "into",
+    "try_from",
+    "try_into",
+    "clone",
+    "len",
+    "is_empty",
+    "push",
+    "push_str",
+    "pop",
+    "get",
+    "get_mut",
+    "insert",
+    "remove",
+    "contains",
+    "contains_key",
+    "entry",
+    "or_default",
+    "or_insert",
+    "or_insert_with",
+    "iter",
+    "iter_mut",
+    "into_iter",
+    "keys",
+    "values",
+    "map",
+    "filter",
+    "filter_map",
+    "flat_map",
+    "flatten",
+    "collect",
+    "next",
+    "peek",
+    "peekable",
+    "unwrap",
+    "expect",
+    "ok",
+    "err",
+    "as_str",
+    "as_ref",
+    "as_mut",
+    "as_deref",
+    "as_deref_mut",
+    "as_bytes",
+    "as_slice",
+    "as_mut_slice",
+    "as_ptr",
+    "as_mut_ptr",
+    "as_os_str",
+    "as_path",
+    "to_string",
+    "to_owned",
+    "to_vec",
+    "to_str",
+    "to_string_lossy",
+    "to_path_buf",
+    "to_ascii_lowercase",
+    "to_ascii_uppercase",
+    "to_lowercase",
+    "to_uppercase",
+    "fmt",
+    "eq",
+    "ne",
+    "cmp",
+    "partial_cmp",
+    "hash",
+    "drop",
+    "first",
+    "first_mut",
+    "last",
+    "last_mut",
+    "sort",
+    "sort_by",
+    "sort_by_key",
+    "sort_unstable",
+    "dedup",
+    "dedup_by",
+    "extend",
+    "extend_from_slice",
+    "clear",
+    "drain",
+    "retain",
+    "split",
+    "split_once",
+    "rsplit_once",
+    "split_whitespace",
+    "split_terminator",
+    "rsplit",
+    "trim",
+    "trim_start",
+    "trim_end",
+    "trim_start_matches",
+    "trim_end_matches",
+    "join",
+    "lines",
+    "chars",
+    "char_indices",
+    "bytes",
+    "is_some",
+    "is_some_and",
+    "is_none",
+    "is_ok",
+    "is_ok_and",
+    "is_err",
+    "is_err_and",
+    "ok_or",
+    "ok_or_else",
+    "map_err",
+    "map_or",
+    "map_or_else",
+    "and_then",
+    "or_else",
+    "or",
+    "and",
+    "then",
+    "then_some",
+    "unwrap_or",
+    "unwrap_or_else",
+    "unwrap_or_default",
+    "into_inner",
+    "into_boxed_slice",
+    "into_bytes",
+    "into_string",
+    "min",
+    "max",
+    "clamp",
+    "starts_with",
+    "ends_with",
+    "strip_prefix",
+    "strip_suffix",
+    "replace",
+    "replace_range",
+    "find",
+    "rfind",
+    "position",
+    "rposition",
+    "any",
+    "all",
+    "fold",
+    "try_fold",
+    "reduce",
+    "zip",
+    "chain",
+    "enumerate",
+    "take",
+    "take_while",
+    "skip",
+    "skip_while",
+    "step_by",
+    "rev",
+    "cloned",
+    "copied",
+    "count",
+    "sum",
+    "nth",
+    "windows",
+    "chunks",
+    "chunks_exact",
+    "partition_point",
+    "binary_search",
+    "binary_search_by",
+    "with_capacity",
+    "reserve",
+    "capacity",
+    "resize",
+    "swap",
+    "swap_remove",
+    "truncate",
+    "splice",
+    "copy_from_slice",
+    "clone_from_slice",
+    "fill",
+    "repeat",
+    "saturating_add",
+    "saturating_sub",
+    "saturating_mul",
+    "checked_add",
+    "checked_sub",
+    "checked_mul",
+    "checked_div",
+    "wrapping_add",
+    "wrapping_sub",
+    "wrapping_mul",
+    "div_ceil",
+    "abs_diff",
+    "is_ascii",
+    "is_ascii_alphabetic",
+    "is_ascii_alphanumeric",
+    "is_ascii_digit",
+    "is_ascii_uppercase",
+    "is_ascii_lowercase",
+    "is_ascii_whitespace",
+    "is_alphabetic",
+    "is_alphanumeric",
+    "is_whitespace",
+    "is_numeric",
+    "parent",
+    "file_name",
+    "extension",
+    "file_stem",
+    "display",
+    "ancestors",
+    "components",
+    "with_extension",
     "with_file_name",
-    "to_le_bytes", "to_be_bytes", "from_le_bytes", "from_be_bytes", "parse", "write_str",
-    "write_char", "debug_struct", "debug_tuple", "field", "finish", "source", "kind", "elapsed",
-    "as_millis", "as_secs", "as_nanos", "as_micros", "duration_since", "from_utf8",
-    "from_utf8_lossy", "borrow", "borrow_mut", "deref", "deref_mut", "start", "end",
-    "get_or_insert", "get_or_insert_with", "split_at", "split_at_mut", "get_unchecked",
-    "is_empty", "len", "build", "check", "inspect", "cycle", "fuse", "by_ref", "for_each",
-    "try_for_each", "max_by", "max_by_key", "min_by", "min_by_key", "unzip", "partition",
-    "intersperse", "last", "next_back", "size_hint", "is_char_boundary", "encode_utf8",
-    "escape_default", "escape_debug", "from_raw_parts", "as_bytes_mut", "set_len",
-    "fetch_add", "fetch_sub", "load", "store", "compare_exchange", "get_or_init",
-    "clone_from", "into_keys", "into_values", "and_modify", "range", "split_last",
-    "find_map", "is_none_or", "next_if", "next_if_eq", "reverse",
-    "sort_unstable_by_key", "binary_search_by_key", "retain_mut", "match_indices",
-    "trim_matches", "is_absolute", "is_relative", "len_utf8",
-    "is_finite", "into_owned", "valid_up_to", "utf8_error", "transpose",
+    "to_le_bytes",
+    "to_be_bytes",
+    "from_le_bytes",
+    "from_be_bytes",
+    "parse",
+    "write_str",
+    "write_char",
+    "debug_struct",
+    "debug_tuple",
+    "field",
+    "finish",
+    "source",
+    "kind",
+    "elapsed",
+    "as_millis",
+    "as_secs",
+    "as_nanos",
+    "as_micros",
+    "duration_since",
+    "from_utf8",
+    "from_utf8_lossy",
+    "borrow",
+    "borrow_mut",
+    "deref",
+    "deref_mut",
+    "start",
+    "end",
+    "get_or_insert",
+    "get_or_insert_with",
+    "split_at",
+    "split_at_mut",
+    "get_unchecked",
+    "is_empty",
+    "len",
+    "build",
+    "check",
+    "inspect",
+    "cycle",
+    "fuse",
+    "by_ref",
+    "for_each",
+    "try_for_each",
+    "max_by",
+    "max_by_key",
+    "min_by",
+    "min_by_key",
+    "unzip",
+    "partition",
+    "intersperse",
+    "last",
+    "next_back",
+    "size_hint",
+    "is_char_boundary",
+    "encode_utf8",
+    "escape_default",
+    "escape_debug",
+    "from_raw_parts",
+    "as_bytes_mut",
+    "set_len",
+    "fetch_add",
+    "fetch_sub",
+    "load",
+    "store",
+    "compare_exchange",
+    "get_or_init",
+    "clone_from",
+    "into_keys",
+    "into_values",
+    "and_modify",
+    "range",
+    "split_last",
+    "find_map",
+    "is_none_or",
+    "next_if",
+    "next_if_eq",
+    "reverse",
+    "sort_unstable_by_key",
+    "binary_search_by_key",
+    "retain_mut",
+    "match_indices",
+    "trim_matches",
+    "is_absolute",
+    "is_relative",
+    "len_utf8",
+    "is_finite",
+    "into_owned",
+    "valid_up_to",
+    "utf8_error",
+    "transpose",
 ];
 
 /// Trait/I/O/control methods that must never be guessed across receivers and always
 /// surface as `High`-tier unresolved calls when receiver dispatch is unknown.
 const HIGH_SIGNAL_METHODS: &[&str] = &[
-    "flush", "write", "write_all", "write_fmt", "write_vectored", "read", "read_exact",
-    "read_to_end", "read_to_string", "read_line", "read_until", "fill_buf", "consume",
-    "open", "create", "create_new", "append", "remove_file", "remove_dir", "remove_dir_all",
-    "rename", "copy", "hard_link", "symlink_metadata", "metadata", "exists", "try_exists",
-    "is_file", "is_dir", "read_dir", "set_permissions", "mode", "set_mode", "canonicalize",
-    "seek", "sync_all", "sync_data", "connect", "bind", "accept", "send", "try_send",
-    "send_to", "recv", "try_recv", "recv_from", "shutdown", "spawn", "output", "status",
-    "wait", "kill", "exec", "lock", "try_lock", "unlock", "env", "envs", "current_dir",
-    "arg", "args", "stdin", "stdout", "stderr", "run", "call", "execute", "query", "fetch",
-    "poll", "serve", "handle", "request", "post", "put", "delete", "patch", "commit",
+    "flush",
+    "write",
+    "write_all",
+    "write_fmt",
+    "write_vectored",
+    "read",
+    "read_exact",
+    "read_to_end",
+    "read_to_string",
+    "read_line",
+    "read_until",
+    "fill_buf",
+    "consume",
+    "open",
+    "create",
+    "create_new",
+    "append",
+    "remove_file",
+    "remove_dir",
+    "remove_dir_all",
+    "rename",
+    "copy",
+    "hard_link",
+    "symlink_metadata",
+    "metadata",
+    "exists",
+    "try_exists",
+    "is_file",
+    "is_dir",
+    "read_dir",
+    "set_permissions",
+    "mode",
+    "set_mode",
+    "canonicalize",
+    "seek",
+    "sync_all",
+    "sync_data",
+    "connect",
+    "bind",
+    "accept",
+    "send",
+    "try_send",
+    "send_to",
+    "recv",
+    "try_recv",
+    "recv_from",
+    "shutdown",
+    "spawn",
+    "output",
+    "status",
+    "wait",
+    "kill",
+    "exec",
+    "lock",
+    "try_lock",
+    "unlock",
+    "env",
+    "envs",
+    "current_dir",
+    "arg",
+    "args",
+    "stdin",
+    "stdout",
+    "stderr",
+    "run",
+    "call",
+    "execute",
+    "query",
+    "fetch",
+    "poll",
+    "serve",
+    "handle",
+    "request",
+    "post",
+    "put",
+    "delete",
+    "patch",
+    "commit",
     "rollback",
 ];
 
 /// Standard value/core type and trait prefixes whose associated helpers are `Low` tier in compact view.
 const LOW_SIGNAL_STD_TYPES: &[&str] = &[
-    "Vec", "String", "str", "BTreeMap", "BTreeSet", "HashMap", "HashSet", "VecDeque",
-    "BinaryHeap", "Option", "Result", "Box", "Rc", "Arc", "Cow", "Path", "PathBuf", "OsStr",
-    "OsString", "Duration", "Range", "mem", "cmp", "iter", "slice", "char", "fmt", "ptr",
-    "usize", "u8", "u16", "u32", "u64", "u128", "isize", "i8", "i16", "i32", "i64", "i128",
-    "f32", "f64", "bool", "NonZeroU8", "NonZeroU16", "NonZeroU32", "NonZeroU64", "NonZeroUsize",
-    "ExitCode", "ErrorKind", "Ordering", "PhantomData", "From", "Into", "TryFrom", "TryInto",
-    "Default", "Clone", "AsRef", "AsMut", "Iterator", "PartialEq", "Eq", "Ord", "PartialOrd",
+    "Vec",
+    "String",
+    "str",
+    "BTreeMap",
+    "BTreeSet",
+    "HashMap",
+    "HashSet",
+    "VecDeque",
+    "BinaryHeap",
+    "Option",
+    "Result",
+    "Box",
+    "Rc",
+    "Arc",
+    "Cow",
+    "Path",
+    "PathBuf",
+    "OsStr",
+    "OsString",
+    "Duration",
+    "Range",
+    "mem",
+    "cmp",
+    "iter",
+    "slice",
+    "char",
+    "fmt",
+    "ptr",
+    "usize",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "u128",
+    "isize",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "i128",
+    "f32",
+    "f64",
+    "bool",
+    "NonZeroU8",
+    "NonZeroU16",
+    "NonZeroU32",
+    "NonZeroU64",
+    "NonZeroUsize",
+    "ExitCode",
+    "ErrorKind",
+    "Ordering",
+    "PhantomData",
+    "From",
+    "Into",
+    "TryFrom",
+    "TryInto",
+    "Default",
+    "Clone",
+    "AsRef",
+    "AsMut",
+    "Iterator",
+    "PartialEq",
+    "Eq",
+    "Ord",
+    "PartialOrd",
 ];
 
 fn is_rust_keyword(word: &str) -> bool {
@@ -253,7 +629,11 @@ impl CallIndices {
     }
 }
 
-pub(super) fn resolve_calls(files: &[FileData], nodes: &mut [FnNode], imports: &super::CrateImports) {
+pub(super) fn resolve_calls(
+    files: &[FileData],
+    nodes: &mut [FnNode],
+    imports: &super::CrateImports,
+) {
     let idx = CallIndices::build(files, nodes, imports);
     let mut edges: Vec<(usize, usize, usize)> = Vec::new();
     let mut unresolved_by_node: Vec<(usize, Vec<UnresolvedCall>)> = Vec::new();
@@ -337,7 +717,8 @@ fn scan_body_calls(
             if let Some(target) = caller_impl.and_then(|ty| {
                 idx.by_file_impl
                     .get(&(fd.file.clone(), ty.to_owned(), name.to_owned()))
-                    .copied().flatten()
+                    .copied()
+                    .flatten()
             }) {
                 resolved.insert(i, target);
             } else if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
@@ -394,12 +775,15 @@ fn resolve_dot_call(
         return idx
             .by_file_impl
             .get(&(fd.file.clone(), ty.to_owned(), name.to_owned()))
-            .copied().flatten();
+            .copied()
+            .flatten();
     }
     let (receiver_ty, origin) = confirmed_receiver_type(fd, i, caller_impl, nodes, idx, resolved)?;
     let ids = idx.by_type_method.get(&(receiver_ty, name.to_owned()))?;
     let mut reachable = ids.iter().copied().filter(|&id| {
-        nodes.get(id).is_some_and(|n| can_reach_method(fd, origin, n, idx))
+        nodes
+            .get(id)
+            .is_some_and(|n| can_reach_method(fd, origin, n, idx))
     });
     let target = reachable.next()?;
     reachable.next().is_none().then_some(target)
@@ -433,7 +817,10 @@ fn confirmed_receiver_type<'a>(
                 return None;
             }
         }
-        if cur > 0 && (s.text(cur - 1) == "." || (cur >= 2 && s.text(cur - 1) == ":" && s.text(cur - 2) == ":")) {
+        if cur > 0
+            && (s.text(cur - 1) == "."
+                || (cur >= 2 && s.text(cur - 1) == ":" && s.text(cur - 2) == ":"))
+        {
             return None;
         }
         chain.reverse();
@@ -453,7 +840,9 @@ fn confirmed_receiver_type<'a>(
                     };
                     (ty.clone(), decl.file.as_str())
                 }
-                ReceiverType::Sequence(_) | ReceiverType::Index | ReceiverType::Unknown => return None,
+                ReceiverType::Sequence(_) | ReceiverType::Index | ReceiverType::Unknown => {
+                    return None
+                }
             }
         };
         for &(_, field) in &chain[1..] {
@@ -468,9 +857,13 @@ fn confirmed_receiver_type<'a>(
     // A call's result type comes from its declaration, including for associated functions.
     if recv == "]" {
         let open = s.mate(recv_idx)?;
-        if !super::scopes::scalar_index(s, open + 1, recv_idx, &fd.bindings) { return None; }
+        if !super::scopes::scalar_index(s, open + 1, recv_idx, &fd.bindings) {
+            return None;
+        }
         let base = open.checked_sub(1)?;
-        if base > 0 && matches!(s.text(base - 1), "." | ":") { return None; }
+        if base > 0 && matches!(s.text(base - 1), "." | ":") {
+            return None;
+        }
         let binding = binding_at(&fd.bindings, s.text(base), base)?;
         if let ReceiverType::Sequence(element) = &binding.ty {
             return Some((element.clone(), &fd.file));
@@ -794,8 +1187,7 @@ fn has_self_receiver(signature: &str) -> bool {
     while cur < fbytes.len() {
         if fbytes[cur].is_ascii_alphabetic() || fbytes[cur] == b'_' {
             let word_start = cur;
-            while cur < fbytes.len()
-                && (fbytes[cur].is_ascii_alphanumeric() || fbytes[cur] == b'_')
+            while cur < fbytes.len() && (fbytes[cur].is_ascii_alphanumeric() || fbytes[cur] == b'_')
             {
                 cur += 1;
             }
@@ -883,7 +1275,10 @@ fn resolve_path_call(
             }
         }
     }
-    if !matches!(qual.first().map(String::as_str), Some("crate" | "self" | "super")) {
+    if !matches!(
+        qual.first().map(String::as_str),
+        Some("crate" | "self" | "super")
+    ) {
         let mut local = caller_scope.to_vec();
         local.extend(path.iter().cloned());
         if let Some(id) = idx.lookup_qualified(&fd.file, &local) {
@@ -895,12 +1290,18 @@ fn resolve_path_call(
         return Some(id);
     }
     let mut found = None;
-    for imp in fd.imports.iter().filter(|imp| imp.local == "*" && imp.scope.contains(&at)) {
+    for imp in fd
+        .imports
+        .iter()
+        .filter(|imp| imp.local == "*" && imp.scope.contains(&at))
+    {
         let mut candidate = imp.path.clone();
         candidate.pop();
         candidate.extend(path.iter().cloned());
         if let Some(id) = idx.lookup_qualified(&fd.file, &candidate) {
-            if found.is_some_and(|old| old != id) { return None; }
+            if found.is_some_and(|old| old != id) {
+                return None;
+            }
             found = Some(id);
         }
     }
@@ -959,7 +1360,10 @@ pub(super) fn attach_tests_and_types(
         for (id, body) in &fd.fn_bodies {
             let mut seen = BTreeSet::new();
             let node = &nodes[*id];
-            for word in node.signature.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            for word in node
+                .signature
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+            {
                 if let Some(ids) = type_by_name.get(word) {
                     if let Some(chosen) = pick_type(ids, types, &fd.file) {
                         seen.insert(chosen);

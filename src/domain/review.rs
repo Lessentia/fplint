@@ -1328,7 +1328,9 @@ mod tests {
         rep.compute_next_action();
         assert!(
             rep.next_action.contains("1 regression test(s) confirmed")
-                && rep.next_action.contains("1 unchanged-behavior test(s) are supplementary")
+                && rep
+                    .next_action
+                    .contains("1 unchanged-behavior test(s) are supplementary")
                 && rep.next_action.contains("ready for merge review"),
             "unexpected next_action: {}",
             rep.next_action
@@ -1345,7 +1347,8 @@ mod tests {
             ---- bounds stdout ----\n\
             thread 'bounds' panicked at 'range start index 10 out of range for slice of length 3', library/core/src/slice/index.rs:73:5\n\
             failures:\n    bounds\n";
-        let out_slice = parse_test_run("bounds", false, false, slice_panic, "", &prods, &test_lines);
+        let out_slice =
+            parse_test_run("bounds", false, false, slice_panic, "", &prods, &test_lines);
         assert!(
             matches!(out_slice, SingleRunOutcome::ProdPanic { ref location, ref detail }
                 if location == "library/core/src/slice/index.rs:73:5"
@@ -1372,7 +1375,15 @@ mod tests {
             ---- harness stdout ----\n\
             thread 'harness' panicked at 'called `Result::unwrap()` on an `Err` value: Os { code: 2 }', tests/a.rs:12:5\n\
             failures:\n    harness\n";
-        let out_harness = parse_test_run("harness", false, false, harness_unwrap, "", &prods, &test_lines);
+        let out_harness = parse_test_run(
+            "harness",
+            false,
+            false,
+            harness_unwrap,
+            "",
+            &prods,
+            &test_lines,
+        );
         assert!(
             matches!(out_harness, SingleRunOutcome::HarnessFailure { .. }),
             "expected HarnessFailure for test-file unwrap, got {out_harness:?}"

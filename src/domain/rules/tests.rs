@@ -17,7 +17,8 @@ fn rules(path: &str, src: &str) -> Vec<(usize, String)> {
 
 #[test]
 fn struct_with_lifetime_is_flagged_and_owned_is_not() {
-    let src = "struct View<'a> { text: &'a str }\nstruct Owned<T> { text: T }\nfn f<'a>(x: &'a str) {}";
+    let src =
+        "struct View<'a> { text: &'a str }\nstruct Owned<T> { text: T }\nfn f<'a>(x: &'a str) {}";
     assert_eq!(
         rules("src/a.rs", src),
         vec![(1, "struct-lifetime".to_string())]
@@ -37,8 +38,7 @@ fn allow_with_reason_suppresses_and_without_reason_is_reported() {
 
 #[test]
 fn five_adapters_are_a_long_chain_and_four_are_not() {
-    let four =
-        "fn f(v: Vec<u8>) -> Vec<u8> { v.iter().map(a).filter(b).map(c).take(3).collect() }";
+    let four = "fn f(v: Vec<u8>) -> Vec<u8> { v.iter().map(a).filter(b).map(c).take(3).collect() }";
     assert_eq!(rules("src/a.rs", four), vec![]);
     let five = "fn f(v: Vec<u8>) -> Vec<u8> {\n v.iter().map(a).filter(b).map(c).take(3)\n .rev().collect::<Vec<u8>>() }";
     assert_eq!(rules("src/a.rs", five), vec![(3, "long-chain".to_string())]);
@@ -58,8 +58,7 @@ fn separate_statements_and_nested_closures_do_not_add_up() {
 
 #[test]
 fn builder_calls_are_not_adapters() {
-    let src =
-        "fn f() { Command::new(x).arg(a).arg(b).arg(c).arg(d).arg(e).env(k, v).spawn(); }";
+    let src = "fn f() { Command::new(x).arg(a).arg(b).arg(c).arg(d).arg(e).env(k, v).spawn(); }";
     assert_eq!(rules("src/a.rs", src), vec![]);
 }
 
@@ -418,7 +417,11 @@ impl Pose {
     assert_eq!(findings.len(), 1, "{findings:?}");
     assert_eq!(findings[0].line, 1);
     assert_eq!(findings[0].rule, "public-validated-field");
-    assert!(findings[0].hint.contains("3 публичных полей"), "{}", findings[0].hint);
+    assert!(
+        findings[0].hint.contains("3 публичных полей"),
+        "{}",
+        findings[0].hint
+    );
     assert!(findings[0].hint.contains("геттер"), "{}", findings[0].hint);
 }
 
@@ -444,7 +447,10 @@ impl Hub {
 }
 ";
     // Only 1 finding on `struct Hub` (not duplicated per field, Mutex::new, or fn parameter).
-    assert_eq!(rules("src/server.rs", shell_src), [(2, "shared-state".into())]);
+    assert_eq!(
+        rules("src/server.rs", shell_src),
+        [(2, "shared-state".into())]
+    );
 
     let allowed = shell_src.replace(
         "struct Hub {",
@@ -454,7 +460,10 @@ impl Hub {
 
     // Standalone Mutex::new in a file without an owning struct still fires.
     let standalone = "use std::sync::Mutex;\nfn main() { let m = Mutex::new(1); drop(m); }";
-    assert_eq!(rules("src/main.rs", standalone), [(2, "shared-state".into())]);
+    assert_eq!(
+        rules("src/main.rs", standalone),
+        [(2, "shared-state".into())]
+    );
 }
 
 #[test]
@@ -462,7 +471,8 @@ fn silent_ok_discard_catches_let_underscore_ok_bypass() {
     let bad = "fn f(rx: Rx) {\n    let _ = rx.recv().ok();\n}";
     assert_eq!(rules("src/main.rs", bad), [(2, "silent-ok-discard".into())]);
 
-    let good = "fn f(rx: Rx) {\n    if let Some(v) = rx.recv().ok() { use_it(v); }\n    let _ = 1;\n}";
+    let good =
+        "fn f(rx: Rx) {\n    if let Some(v) = rx.recv().ok() { use_it(v); }\n    let _ = 1;\n}";
     assert!(rules("src/main.rs", good).is_empty());
 }
 
@@ -473,8 +483,14 @@ fn cfg_test_child_files_excludes_out_of_line_test_modules() {
             "crates/api/src/server/mod.rs".into(),
             "mod routes;\n#[cfg(test)]\nmod tests;\n".into(),
         ),
-        ("crates/api/src/server/routes.rs".into(), "pub fn ok() {}".into()),
-        ("crates/api/src/server/tests.rs".into(), "struct Fake;".into()),
+        (
+            "crates/api/src/server/routes.rs".into(),
+            "pub fn ok() {}".into(),
+        ),
+        (
+            "crates/api/src/server/tests.rs".into(),
+            "struct Fake;".into(),
+        ),
         (
             "crates/api/src/server/tests/helpers.rs".into(),
             "struct Helper;".into(),
@@ -483,7 +499,10 @@ fn cfg_test_child_files_excludes_out_of_line_test_modules() {
             "crates/workflow/src/lib.rs".into(),
             "#[cfg(all(unix, test))]\npub(crate) mod unit_helpers;\n".into(),
         ),
-        ("crates/workflow/src/unit_helpers.rs".into(), "fn h() {}".into()),
+        (
+            "crates/workflow/src/unit_helpers.rs".into(),
+            "fn h() {}".into(),
+        ),
         ("src/foo.rs".into(), "#[cfg(test)] mod fakes;\n".into()),
         ("src/foo/fakes.rs".into(), "struct F;".into()),
     ];

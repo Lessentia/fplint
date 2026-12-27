@@ -58,7 +58,10 @@ pub fn parse(src: &str) -> Result<WorkspaceMeta, String> {
         }
         let name = text(pkg, "name")?.to_owned();
         let manifest_path = PathBuf::from(text(pkg, "manifest_path")?);
-        let root_dir = manifest_path.parent().ok_or("manifest has no parent")?.to_owned();
+        let root_dir = manifest_path
+            .parent()
+            .ok_or("manifest has no parent")?
+            .to_owned();
         let mut dependencies = Vec::new();
         let mut path_dependencies = Vec::new();
         for dep in items(pkg, "dependencies")? {
@@ -66,7 +69,10 @@ pub fn parse(src: &str) -> Result<WorkspaceMeta, String> {
                 Some(Json::Null) => {
                     dependencies.push(text(dep, "name")?.into());
                     if let Some(path) = dep.get("path").and_then(Json::text) {
-                        path_dependencies.push((PathBuf::from(path), dep.get("rename").and_then(Json::text).map(str::to_owned)));
+                        path_dependencies.push((
+                            PathBuf::from(path),
+                            dep.get("rename").and_then(Json::text).map(str::to_owned),
+                        ));
                     }
                 }
                 Some(Json::Str(kind)) if kind == "dev" || kind == "build" => {}
@@ -77,7 +83,10 @@ pub fn parse(src: &str) -> Result<WorkspaceMeta, String> {
         let mut lib_name = None;
         for target in items(pkg, "targets")? {
             let kinds = items(target, "kind")?;
-            if kinds.iter().any(|k| matches!(k.text(), Some("lib" | "rlib" | "proc-macro"))) {
+            if kinds
+                .iter()
+                .any(|k| matches!(k.text(), Some("lib" | "rlib" | "proc-macro")))
+            {
                 lib_name = target.get("name").and_then(Json::text).map(str::to_owned);
             }
             if kinds
@@ -141,7 +150,11 @@ pub fn single_package(
             if !sections.insert(section)
                 || !matches!(
                     section,
-                    "package" | "dependencies" | "dev-dependencies" | "build-dependencies" | "workspace"
+                    "package"
+                        | "dependencies"
+                        | "dev-dependencies"
+                        | "build-dependencies"
+                        | "workspace"
                 )
             {
                 return None;
@@ -174,7 +187,9 @@ pub fn single_package(
             if matches!(section, "" | "workspace") || !package_name(key) {
                 return None;
             }
-            if !plain_version(quoted(value)?, 3) { return None; }
+            if !plain_version(quoted(value)?, 3) {
+                return None;
+            }
             if section == "dependencies" {
                 dependencies.push(key.to_owned());
             }
@@ -191,7 +206,10 @@ pub fn single_package(
         target_directory,
         packages: vec![Package {
             id: name.clone(),
-            lib_name: root.join("src/lib.rs").is_file().then(|| name.replace('-', "_")),
+            lib_name: root
+                .join("src/lib.rs")
+                .is_file()
+                .then(|| name.replace('-', "_")),
             path_dependencies: Vec::new(),
             name,
             manifest_path: manifest.into(),
@@ -203,14 +221,19 @@ pub fn single_package(
 }
 
 fn plain_version(value: &str, max_parts: usize) -> bool {
-    value.split('.').count() <= max_parts && value.split('.').all(|n| {
-        n.bytes().all(|b| b.is_ascii_digit()) && (n == "0" || !n.starts_with('0')) && n.parse::<u64>().is_ok()
-    })
+    value.split('.').count() <= max_parts
+        && value.split('.').all(|n| {
+            n.bytes().all(|b| b.is_ascii_digit())
+                && (n == "0" || !n.starts_with('0'))
+                && n.parse::<u64>().is_ok()
+        })
 }
 
 fn package_name(value: &str) -> bool {
-    value.starts_with(|c: char| c.is_ascii_alphabetic()) &&
-        value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    value.starts_with(|c: char| c.is_ascii_alphabetic())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
 fn quoted(value: &str) -> Option<&str> {
@@ -290,9 +313,16 @@ impl Selection {
         Ok(s)
     }
     pub fn explicit(&self) -> bool {
-        self.workspace || self.manifest.is_some() || !self.packages.is_empty() || !self.excluded.is_empty()
+        self.workspace
+            || self.manifest.is_some()
+            || !self.packages.is_empty()
+            || !self.excluded.is_empty()
     }
-    pub fn resolve<'a>(&self, meta: &'a WorkspaceMeta, manifest: &Path) -> Result<Vec<&'a Package>, String> {
+    pub fn resolve<'a>(
+        &self,
+        meta: &'a WorkspaceMeta,
+        manifest: &Path,
+    ) -> Result<Vec<&'a Package>, String> {
         for name in self.packages.iter().chain(&self.excluded) {
             if !meta.packages.iter().any(|p| p.name == *name) {
                 return Err(format!("unknown package {name}"));

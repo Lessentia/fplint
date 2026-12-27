@@ -24,10 +24,8 @@ struct Workspace(PathBuf);
 impl Workspace {
     fn new(label: &str) -> Self {
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fplint-bounds-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("fplint-bounds-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -184,7 +182,10 @@ fn pure_crate_allowlist_blocks_unlisted_transitive_crates() {
         "helper/Cargo.toml",
         "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nextra_util = { path = \"../extra_util\" }\n",
     );
-    ws.write("helper/src/lib.rs", "pub fn x() -> u8 { extra_util::x() }\n");
+    ws.write(
+        "helper/src/lib.rs",
+        "pub fn x() -> u8 { extra_util::x() }\n",
+    );
     ws.write(
         "extra_util/Cargo.toml",
         "[package]\nname = \"extra_util\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
@@ -193,7 +194,8 @@ fn pure_crate_allowlist_blocks_unlisted_transitive_crates() {
 
     let blocked = ws.run(&["doctor", "--format", "json"], 1);
     assert!(
-        blocked.contains("pure -> helper -> extra_util") && blocked.contains("pure_crate_allowlist"),
+        blocked.contains("pure -> helper -> extra_util")
+            && blocked.contains("pure_crate_allowlist"),
         "{blocked}"
     );
 

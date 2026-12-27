@@ -8,7 +8,10 @@ use std::{collections::BTreeMap, fs};
 
 /// Resolve inline module paths against the names libtest actually registered.
 fn exact_names(list: &str, changed: &[String]) -> Result<Vec<String>, String> {
-    let names: Vec<_> = list.lines().filter_map(|l| l.strip_suffix(": test")).collect();
+    let names: Vec<_> = list
+        .lines()
+        .filter_map(|l| l.strip_suffix(": test"))
+        .collect();
     let mut selected = std::collections::BTreeSet::new();
     for name in changed {
         let suffix = format!("::{name}");
@@ -25,8 +28,19 @@ fn exact_names(list: &str, changed: &[String]) -> Result<Vec<String>, String> {
     Ok(selected.into_iter().collect())
 }
 
-fn exact_test(cargo: &Cargo, dir: &Path, seed: &Path, cli: &Config, name: &str) -> Result<TestRun, String> {
-    let out = cargo.test(dir, seed, cli, &[name, "--", "--exact", "--format", "pretty"])?;
+fn exact_test(
+    cargo: &Cargo,
+    dir: &Path,
+    seed: &Path,
+    cli: &Config,
+    name: &str,
+) -> Result<TestRun, String> {
+    let out = cargo.test(
+        dir,
+        seed,
+        cli,
+        &[name, "--", "--exact", "--format", "pretty"],
+    )?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let ran = |state| {
         let record = format!("test {name} ... {state}");
@@ -40,9 +54,9 @@ fn exact_test(cargo: &Cargo, dir: &Path, seed: &Path, cli: &Config, name: &str) 
     match outcome(&out) {
         Ok(MutationOutcome::Survived) if ran("ok") => Ok(TestRun::Passed),
         Ok(MutationOutcome::Killed) if ran("FAILED") => Ok(TestRun::Failed),
-        Ok(MutationOutcome::Survived) => {
-            Ok(TestRun::Inconclusive(format!("{name} did not run exactly once")))
-        }
+        Ok(MutationOutcome::Survived) => Ok(TestRun::Inconclusive(format!(
+            "{name} did not run exactly once"
+        ))),
         Ok(MutationOutcome::TimedOut) => Err(format!("test {name} timed out")),
         Err(reason) => Err(reason),
         Ok(MutationOutcome::Killed | MutationOutcome::Uncompilable) => {
@@ -62,12 +76,17 @@ fn candidate_tests(
     if !listed.success() {
         return Err(listed.failure_summary());
     }
-    let names = exact_names(&String::from_utf8_lossy(&listed.stdout), &r.regression_tests)?;
+    let names = exact_names(
+        &String::from_utf8_lossy(&listed.stdout),
+        &r.regression_tests,
+    )?;
     for name in &names {
         match exact_test(cargo, dir, seed, cli, name)? {
             TestRun::Passed => {}
             TestRun::Failed => return Err(format!("candidate test {name} failed")),
-            TestRun::Inconclusive(reason) => return Err(format!("candidate test {name}: {reason}")),
+            TestRun::Inconclusive(reason) => {
+                return Err(format!("candidate test {name}: {reason}"))
+            }
         }
     }
     Ok(names)
@@ -146,7 +165,10 @@ impl SchemaPlan {
         let candidate = seed.join(relative);
         let mut by_file = BTreeMap::<&str, Vec<_>>::new();
         for (index, mutant) in mutants.iter().enumerate() {
-            by_file.entry(&mutant.file).or_default().push((index + 1, mutant));
+            by_file
+                .entry(&mutant.file)
+                .or_default()
+                .push((index + 1, mutant));
         }
         let mut batches = Vec::<BTreeMap<&str, Vec<SchemaEdit>>>::new();
         for (file, group) in by_file {
@@ -251,9 +273,10 @@ pub(super) fn evaluate(
                     install_prior(&dir, r).map_err(|e| e.to_string())?;
                     for name in &names {
                         let base = exact_test(cargo, &dir, &worker, cli, name)?;
-                        evidence
-                            .comparisons
-                            .push((name.clone(), mutate::counterfactual_result(base, TestRun::Passed)));
+                        evidence.comparisons.push((
+                            name.clone(),
+                            mutate::counterfactual_result(base, TestRun::Passed),
+                        ));
                     }
                 }
                 Job::Mutate { index, schema } => {

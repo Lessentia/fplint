@@ -62,7 +62,9 @@ impl Repo {
             .success());
     }
     fn verify(&self, code: i32) -> String {
-        let _guard = VERIFY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = VERIFY
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         checked_output(self.command("--counterfactual").output().unwrap(), code)
     }
     fn command(&self, mode: &str) -> Command {
@@ -90,14 +92,19 @@ fn fixed(n: u32) -> String {
 fn real_same_line_regression() {
     let text = Repo::new(BASE, &fixed(10)).verify(0);
     assert!(
-        text.contains("ConfirmedRegression") && text.contains("sale::boundary") && text.contains("1 killed"),
+        text.contains("ConfirmedRegression")
+            && text.contains("sale::boundary")
+            && text.contains("1 killed"),
         "{text}"
     );
 }
 #[test]
 fn weak_test_still_passes_on_base() {
     let base = format!("{BASE} #[test] fn interior() {{ assert!(discount(13)); }}");
-    let candidate = format!("{} #[test] fn interior() {{ assert!(discount(12)); }}", fixed(10));
+    let candidate = format!(
+        "{} #[test] fn interior() {{ assert!(discount(12)); }}",
+        fixed(10)
+    );
     let repo = Repo::new(&base, &candidate);
     fs::write(
         repo.0.join("fplint.toml"),
@@ -116,7 +123,10 @@ fn weak_test_still_passes_on_base() {
 #[test]
 fn new_api_falls_back_to_mutation() {
     let text = Repo::new("", &fixed(11)).verify(1);
-    assert!(text.contains("Inconclusive") && text.contains(">= → >"), "{text}");
+    assert!(
+        text.contains("Inconclusive") && text.contains(">= → >"),
+        "{text}"
+    );
 }
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
@@ -164,7 +174,10 @@ pub fn discount(n: u32) -> bool { n >= 10 && n <= 20 }
 #[test]
 fn full_suite_failure_blocks_even_when_the_changed_test_kills_the_mutant() {
     let legacy = "#[test] fn legacy() { assert!(!discount(10)); }";
-    let repo = Repo::new(&format!("{BASE} {legacy}"), &format!("{} {legacy}", fixed(10)));
+    let repo = Repo::new(
+        &format!("{BASE} {legacy}"),
+        &format!("{} {legacy}", fixed(10)),
+    );
     assert!(repo.verify(2).contains("baseline cargo test"));
 }
 
@@ -185,7 +198,9 @@ fn boundary_fixture(count: usize, covered: usize) -> Repo {
 
 #[test]
 fn schema_performance_and_unchanged_workspace() {
-    let _guard = VERIFY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = VERIFY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     for count in [8, 24] {
         let repo = boundary_fixture(count, count);
         let before = snapshot(&repo.0);
@@ -193,7 +208,10 @@ fn schema_performance_and_unchanged_workspace() {
         let text = checked_output(repo.command("--mutate").output().unwrap(), 0);
         let seconds = started.elapsed().as_secs_f64();
         eprintln!("{count} mutants in {seconds:.3}s");
-        assert!(text.contains(&format!("{count} killed, 0 survived")), "{text}");
+        assert!(
+            text.contains(&format!("{count} killed, 0 survived")),
+            "{text}"
+        );
         assert!(
             text.contains(&format!(
                 "{count} schema executions in 1 batches, 0 individual compilations"
@@ -209,10 +227,13 @@ fn schema_performance_and_unchanged_workspace() {
 fn concurrent_verifiers_ignore_callers_package_cache_lock() {
     use std::io::{BufRead, BufReader};
     use std::os::unix::fs::symlink;
-    let _guard = VERIFY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = VERIFY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let caller = Repo::new("", "// caller home");
     let real_home = PathBuf::from(std::env::var_os("HOME").unwrap());
-    let rustup_home = std::env::var_os("RUSTUP_HOME").map_or_else(|| real_home.join(".rustup"), PathBuf::from);
+    let rustup_home =
+        std::env::var_os("RUSTUP_HOME").map_or_else(|| real_home.join(".rustup"), PathBuf::from);
     symlink(real_home.join(".local"), caller.0.join(".local")).unwrap();
     let cargo_home = caller.0.join(".cargo");
     fs::create_dir(&cargo_home).unwrap();
@@ -261,7 +282,9 @@ fn concurrent_verifiers_ignore_callers_package_cache_lock() {
 
 #[test]
 fn failed_schema_compilation_rechecks_every_member_individually() {
-    let _guard = VERIFY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = VERIFY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let tests = r#"
 pub struct Number(bool);
 impl Number {
@@ -290,7 +313,9 @@ impl Number {
 
 #[test]
 fn a_doctest_can_be_the_only_test_that_kills_a_mutant() {
-    let _guard = VERIFY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = VERIFY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let doc = "/// ```\n/// assert!(sales::discount(10));\n/// ```\n";
     let repo = Repo::new(
         &format!("{doc}{BASE}"),
@@ -306,7 +331,9 @@ fn a_doctest_can_be_the_only_test_that_kills_a_mutant() {
 
 #[test]
 fn schema_runs_on_multi_crate_workspace_with_dependencies_and_doc_comments() {
-    let _guard = VERIFY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = VERIFY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = std::env::temp_dir().join(format!("cf-multidep-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("helper/src")).unwrap();
@@ -349,8 +376,10 @@ fn schema_runs_on_multi_crate_workspace_with_dependencies_and_doc_comments() {
     repo.git(&["commit", "-qm", "fix"]);
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fplint"));
-    cmd.args(["verify", "--mutate", "--base", "HEAD~1", "--jobs", "2", "--", "-p", "app"])
-        .current_dir(&repo.0);
+    cmd.args([
+        "verify", "--mutate", "--base", "HEAD~1", "--jobs", "2", "--", "-p", "app",
+    ])
+    .current_dir(&repo.0);
     let text = checked_output(cmd.output().unwrap(), 0);
     assert!(text.contains("1 killed, 0 survived"), "{text}");
     assert!(

@@ -27,7 +27,11 @@ fn direct_args_ok(args: &[String]) -> bool {
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--workspace" | "--all" | "--locked" | "--offline" | "--all-features"
+            "--workspace"
+            | "--all"
+            | "--locked"
+            | "--offline"
+            | "--all-features"
             | "--no-default-features" => {}
             "-p" | "--package" | "--features" | "-F" | "--exclude" => {
                 if it.next().is_none() {
@@ -75,10 +79,14 @@ fn batch_build_flags(args: &[String]) -> Vec<&str> {
     let mut retained = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        let (flag, inline) = arg.split_once('=').map_or((arg.as_str(), false), |(f,_)| (f,true));
+        let (flag, inline) = arg
+            .split_once('=')
+            .map_or((arg.as_str(), false), |(f, _)| (f, true));
         match flag {
             "-p" | "--package" | "--exclude" | "--bin" | "--test" | "--example" | "--bench" => {
-                if !inline { iter.next(); }
+                if !inline {
+                    iter.next();
+                }
             }
             "--lib" | "--bins" | "--tests" | "--examples" | "--benches" | "--all-targets"
             | "--workspace" | "--all" => {}
@@ -115,7 +123,10 @@ impl Cargo {
         }
         let manifest = project.join("Cargo.toml");
         if cli.cargo_args.is_empty()
-            && !project.ancestors().skip(1).any(|p| p.join("Cargo.toml").exists())
+            && !project
+                .ancestors()
+                .skip(1)
+                .any(|p| p.join("Cargo.toml").exists())
             && manifest.is_file()
         {
             if let Ok(src) = fs::read_to_string(&manifest) {
@@ -139,7 +150,14 @@ impl Cargo {
                 }
             }
         }
-        Self::build_with_metadata(temp, cwd, project, cli, false, Some((original, isolated_home)))
+        Self::build_with_metadata(
+            temp,
+            cwd,
+            project,
+            cli,
+            false,
+            Some((original, isolated_home)),
+        )
     }
 
     fn new(temp: &Path, cwd: &Path, project: &Path, cli: &Config) -> Result<Self, String> {
@@ -180,7 +198,13 @@ impl Cargo {
         let meta_flags = metadata_args(&cli.cargo_args);
         let mut meta_cmd = cargo.command(project);
         meta_cmd
-            .args(["metadata", "--offline", "--no-deps", "--format-version", "1"])
+            .args([
+                "metadata",
+                "--offline",
+                "--no-deps",
+                "--format-version",
+                "1",
+            ])
             .args(&meta_flags);
         let output = run_with_timeout(meta_cmd, COMMAND_TIMEOUT)?;
         let model = std::str::from_utf8(&output.stdout)
@@ -204,8 +228,8 @@ impl Cargo {
             offline_probe
                 .args(["metadata", "--offline", "--format-version", "1"])
                 .args(&meta_flags);
-            cargo.offline = run_with_timeout(offline_probe, COMMAND_TIMEOUT)
-                .is_ok_and(|out| out.success());
+            cargo.offline =
+                run_with_timeout(offline_probe, COMMAND_TIMEOUT).is_ok_and(|out| out.success());
         } else {
             cargo.offline = true;
         }
@@ -228,9 +252,11 @@ impl Cargo {
             });
         let platform_override = std::env::vars_os().any(|(name, value)| {
             let name = name.to_string_lossy();
-            matches!(name.as_ref(), "CARGO_BUILD_TARGET" | "CARGO_BUILD_RUSTFLAGS")
-                || name.starts_with("CARGO_TARGET_")
-                    && (name.ends_with("_RUNNER") || name.ends_with("_RUSTFLAGS"))
+            matches!(
+                name.as_ref(),
+                "CARGO_BUILD_TARGET" | "CARGO_BUILD_RUSTFLAGS"
+            ) || name.starts_with("CARGO_TARGET_")
+                && (name.ends_with("_RUNNER") || name.ends_with("_RUSTFLAGS"))
                 || matches!(name.as_ref(), "RUSTFLAGS" | "CARGO_ENCODED_RUSTFLAGS")
                     && value.to_string_lossy().contains("prefer-dynamic")
         });
@@ -282,7 +308,10 @@ impl Cargo {
         cmd.args(["--tests", "--quiet"]).args(&cli.cargo_args);
         let output = run_with_timeout(cmd, COMMAND_TIMEOUT)?;
         if !output.success() {
-            return Err(format!("baseline cargo check: {}", output.failure_summary()));
+            return Err(format!(
+                "baseline cargo check: {}",
+                output.failure_summary()
+            ));
         }
         Ok(())
     }
@@ -387,7 +416,9 @@ pub fn run(cli: &Config, root: &Path, cwd: &Path, r: &mut Report) -> Result<(), 
         };
         mutants.extend(mutate::generate_mutants(file, &src, lines));
     }
-    if mutants.is_empty() && r.regression_tests.is_empty() && !cli.flags.contains(&crate::Flag::Mutate)
+    if mutants.is_empty()
+        && r.regression_tests.is_empty()
+        && !cli.flags.contains(&crate::Flag::Mutate)
     {
         r.notices.push(Notice {
             file: "verify".into(),

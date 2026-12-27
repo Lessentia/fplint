@@ -48,7 +48,10 @@ pub fn context_info(graph: &ProjectGraph, file: &str, line: usize) -> Option<Con
         ));
     }
     if surfaced.len() > 3 {
-        effect_lines.push(format!("unknown: +{} more unresolved calls", surfaced.len() - 3));
+        effect_lines.push(format!(
+            "unknown: +{} more unresolved calls",
+            surfaced.len() - 3
+        ));
     }
     let low = node.effects.low_unresolved_count();
     if effect_lines.is_empty() {
@@ -121,12 +124,7 @@ fn pct_tenths(part: usize, total: usize) -> String {
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
-pub fn render_overview(
-    graph: &ProjectGraph,
-    format: &Format,
-    budget: usize,
-    full: bool,
-) -> String {
+pub fn render_overview(graph: &ProjectGraph, format: &Format, budget: usize, full: bool) -> String {
     let leaks = graph.transitive_pure_leaks();
     let s = graph.summary();
     if *format == Format::Json {

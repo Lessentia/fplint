@@ -20,7 +20,9 @@ pub(crate) struct UseAlias {
 }
 
 /// Collect `use` bindings (including `as` aliases and grouped imports) scoped to their enclosing block.
-pub(crate) fn collect_use_aliases<S: AsRef<str>>(tokens: &[Token<S>]) -> (Vec<UseAlias>, Vec<Range<usize>>) {
+pub(crate) fn collect_use_aliases<S: AsRef<str>>(
+    tokens: &[Token<S>],
+) -> (Vec<UseAlias>, Vec<Range<usize>>) {
     let mut aliases = Vec::new();
     let mut use_spans = Vec::new();
     let mut blocks: Vec<Range<usize>> = Vec::new();
@@ -174,7 +176,8 @@ fn effects_at<S: AsRef<str>>(
     if name == "std" && followed_by_path && (is_path_root || absolute) {
         return std_effects(tokens, at + 3);
     }
-    if is_forbidden_crate(name, forbidden_crates) && followed_by_path && (is_path_root || absolute) {
+    if is_forbidden_crate(name, forbidden_crates) && followed_by_path && (is_path_root || absolute)
+    {
         return vec![name.to_string()];
     }
     if CLOCKS.contains(&name)
@@ -335,7 +338,9 @@ fn pure_shared_state<S: AsRef<str>>(tokens: &[Token<S>], use_spans: &[Range<usiz
         }
         if let Some(name) = token.ident() {
             if PURE_INTERIOR_TYPES.contains(&name)
-                && !tokens.get(i.wrapping_sub(1)).is_some_and(|p| p.is_punct('.'))
+                && !tokens
+                    .get(i.wrapping_sub(1))
+                    .is_some_and(|p| p.is_punct('.'))
             {
                 hits.push(Hit {
                     line: token.line,
@@ -358,10 +363,7 @@ fn shell_owner_locks<S: AsRef<str>>(tokens: &[Token<S>]) -> (Vec<Hit>, bool) {
     while i < tokens.len() {
         let token = &tokens[i];
         if token.is_ident("struct") || token.is_ident("enum") {
-            let name = tokens
-                .get(i + 1)
-                .and_then(Token::ident)
-                .unwrap_or("<anon>");
+            let name = tokens.get(i + 1).and_then(Token::ident).unwrap_or("<anon>");
             let mut cursor = i + 2;
             while let Some(t) = tokens.get(cursor) {
                 if matches!(t.punct(), Some('{' | '(' | ';')) {
