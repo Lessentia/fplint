@@ -37,28 +37,4 @@ jobs:
 
       - name: Check Rust formatting
         if: ${{ !cancelled() }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          if cargo fmt --all -- --check > "$RUNNER_TEMP/rustfmt.diff"; then
-            exit 0
-          fi
-          # A dirty workspace must fail once the PR base or previous main is clean.
-          # Remove this migration check after the standalone rustfmt PR lands.
-          base_dir=$(mktemp -d "$RUNNER_TEMP/fmt-base.XXXXXXXX")
-          git archive "$BASE_SHA" | tar -x -C "$base_dir"
-          if (cd "$base_dir" && cargo fmt --all -- --check > "$RUNNER_TEMP/base.diff"); then
-            cat "$RUNNER_TEMP/rustfmt.diff"
-            exit 1
-          fi
-          # Require actual differences in both trees. Errors must still fail the job.
-          test -s "$RUNNER_TEMP/base.diff" && test -s "$RUNNER_TEMP/rustfmt.diff" || exit 1
-          (cd "$base_dir" && cargo fmt --all)
-          cargo fmt --all
-          git diff --name-only --diff-filter=ACMR -z "$BASE_SHA"...HEAD -- '*.rs' > "$RUNNER_TEMP/changed-rust"
-          mapfile -d '' -t changed < "$RUNNER_TEMP/changed-rust"
-          if (( ${#changed[@]} )); then
-            git --literal-pathspecs diff --exit-code -- "${changed[@]}"
-          fi
-          echo "::warning::The base still has pre-existing rustfmt differences. Full enforcement starts with the first clean base."
+        run: cargo fmt --all -- --check
