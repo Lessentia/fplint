@@ -10,7 +10,13 @@ pub(super) fn git_changes(
     let Some((base, patch)) = patch(cli)? else {
         return Ok(None);
     };
-    let git = |opts: &[&str]| checked(Process::new("git").env("GIT_OPTIONAL_LOCKS", "0").args(cli.diff_args(opts, &base)));
+    let git = |opts: &[&str]| {
+        checked(
+            Process::new("git")
+                .env("GIT_OPTIONAL_LOCKS", "0")
+                .args(cli.diff_args(opts, &base)),
+        )
+    };
     let cwd = canonical(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     let in_scope = |name: &str| {
         let path = cwd.join(name);

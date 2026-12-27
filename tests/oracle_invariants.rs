@@ -117,8 +117,7 @@ fn json_report() {
             .number(),
         Some(1)
     );
-    let encoded =
-        json::object!(verdict=>json::escape_json_str("partial"), empty=>json::array(&[0],usize::to_string));
+    let encoded = json::object!(verdict=>json::escape_json_str("partial"), empty=>json::array(&[0],usize::to_string));
     assert_eq!(
         json::parse(&encoded).unwrap().get("verdict"),
         report.get("verdict")
@@ -140,7 +139,10 @@ fn init_preserves_existing_files_until_forced() {
     ws.package(".", "app", "", "");
     ws.write("clippy.toml", "# custom");
     ws.run(&["init"], 0);
-    assert_eq!(fs::read_to_string(ws.0.join("clippy.toml")).unwrap(), "# custom");
+    assert_eq!(
+        fs::read_to_string(ws.0.join("clippy.toml")).unwrap(),
+        "# custom"
+    );
     ws.run(&["doctor"], 2);
     ws.run(&["init", "--force"], 0);
     ws.run(&["doctor"], 0);
@@ -156,7 +158,10 @@ fn manifest_selection_and_nonblocking_rules() {
     );
     ws.package("api", "api", "", "pub struct Borrow<'a>(pub &'a str);");
     ws.package("worker", "worker", "", "");
-    ws.run(&["--no-clippy", "--", "--manifest-path", "worker/Cargo.toml"], 0);
+    ws.run(
+        &["--no-clippy", "--", "--manifest-path", "worker/Cargo.toml"],
+        0,
+    );
     ws.run(&["--no-clippy", "--", "--manifest-path=api/Cargo.toml"], 1);
     ws.write("fplint.toml", "[rules]\nstruct-lifetime='advice'");
     let out = ws.run(&["--no-clippy", "--format", "json", "--", "-papi"], 0);
@@ -232,16 +237,26 @@ fn telemetry_and_budget_preserve_the_verdict() {
         "struct First<'a>(&'a str);\nstruct Second<'b>(&'b str);",
     );
     let out = ws.run(
-        &["--no-clippy", "--budget", "1", "--telemetry", "report.jsonl"],
+        &[
+            "--no-clippy",
+            "--budget",
+            "1",
+            "--telemetry",
+            "report.jsonl",
+        ],
         1,
     );
-    assert!(String::from_utf8(out.stdout).unwrap().contains("+1 diagnostics"));
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("+1 diagnostics"));
     let log = fs::read_to_string(ws.0.join("report.jsonl")).unwrap();
     let r = json::parse(&log).unwrap();
     assert_eq!(r.get("verdict").unwrap().text(), Some("violations"));
     assert_eq!(r.get("findings").unwrap().items().len(), 2);
     let out = ws.run(&["--no-clippy", "--full", "--budget", "1"], 1);
-    assert!(!String::from_utf8(out.stdout).unwrap().contains("+1 diagnostics"));
+    assert!(!String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("+1 diagnostics"));
 }
 
 #[test]
@@ -309,13 +324,19 @@ fn verification_compares_snapshots_and_distinguishes_survivors() {
         "#[test] fn boundary(){assert!(gates::gate(0));}",
     );
 
-    let out = ws.run(&["verify", "--base", "HEAD", "--telemetry", "events.jsonl"], 0);
+    let out = ws.run(
+        &["verify", "--base", "HEAD", "--telemetry", "events.jsonl"],
+        0,
+    );
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
         text.contains("ConfirmedRegression") && text.contains("1 killed"),
         "{text}"
     );
-    assert_eq!(fs::read_to_string(ws.0.join("src/lib.rs")).unwrap(), candidate);
+    assert_eq!(
+        fs::read_to_string(ws.0.join("src/lib.rs")).unwrap(),
+        candidate
+    );
     let log = fs::read_to_string(ws.0.join("events.jsonl")).unwrap();
     assert_eq!(
         json::parse(log.lines().last().unwrap())
@@ -355,7 +376,12 @@ fn telemetry_reuses_report_identity_and_stats_reads_both_runs() {
     );
     ws.write("domain/lib.rs", "fn testable(){}");
     ws.run(
-        &["--no-clippy", "--telemetry", "events.jsonl", "domain/lib.rs"],
+        &[
+            "--no-clippy",
+            "--telemetry",
+            "events.jsonl",
+            "domain/lib.rs",
+        ],
         0,
     );
     let out = ws.run(&["stats", "events.jsonl"], 0);
@@ -395,7 +421,11 @@ fn real_compiler_packets_preserve_locations_and_expand() {
     );
     let out = ws.run(&[], 1);
     let text = String::from_utf8(out.stdout).unwrap();
-    for needle in ["E0502 src/lib.rs:5:", "origin src/lib.rs:4:", "use src/lib.rs:6:"] {
+    for needle in [
+        "E0502 src/lib.rs:5:",
+        "origin src/lib.rs:4:",
+        "use src/lib.rs:6:",
+    ] {
         assert!(text.contains(needle), "{text}");
     }
     ws.write(
@@ -492,7 +522,11 @@ fn resolved_dependency_repairs_and_rendered_bytes_match_cargo() {
         Some(bytes)
     );
     assert_eq!(
-        r.get("coverage").unwrap().get("rendered_bytes").unwrap().number(),
+        r.get("coverage")
+            .unwrap()
+            .get("rendered_bytes")
+            .unwrap()
+            .number(),
         Some(out.stdout.len())
     );
 }
@@ -521,7 +555,10 @@ fn implicit_package_check_uses_resolved_target_directories() {
     ws.write("notes/domain/example.rs", "fn incomplete(){\"");
     ws.run(&["--no-clippy"], 0);
     ws.run(&["--no-clippy", "notes/domain/example.rs"], 1);
-    ws.write("engine/domain/clock.rs", "fn now(){std::time::Instant::now();}");
+    ws.write(
+        "engine/domain/clock.rs",
+        "fn now(){std::time::Instant::now();}",
+    );
     ws.run(&["--no-clippy"], 1);
 }
 
@@ -531,13 +568,22 @@ fn single_package_edit_loop_runs_without_external_tools() {
     ws.package(".", "loop_fixture", "", "pub fn score() -> u8 { 3 }");
     for args in [
         &["--no-clippy", "--format", "json", "src"][..],
-        &["obligations"], &["seal"], &["seal", "--check"],
-        &["map", "src"], &["context", "src/lib.rs:1"],
+        &["obligations"],
+        &["seal"],
+        &["seal", "--check"],
+        &["map", "src"],
+        &["context", "src/lib.rs:1"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_fplint")).args(args)
-            .current_dir(&ws.0).env("PATH", "/nonexistent").output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_fplint"))
+            .args(args)
+            .current_dir(&ws.0)
+            .env("PATH", "/nonexistent")
+            .output()
+            .unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");
-        assert!(!String::from_utf8(out.stdout).unwrap().contains(ws.0.to_str().unwrap()));
+        assert!(!String::from_utf8(out.stdout)
+            .unwrap()
+            .contains(ws.0.to_str().unwrap()));
     }
 }
 
@@ -548,17 +594,31 @@ fn cached_metadata_detects_equal_length_changes_with_restored_timestamp() {
     ws.write("logic/lib.rs", "");
     ws.write("Cargo.lock", "# a\n");
     let manifest = ws.0.join("Cargo.toml");
-    let run = || Command::new(env!("CARGO_BIN_EXE_fplint"))
-        .arg("obligations").current_dir(&ws.0).env("CARGO_TARGET_DIR", &ws.0)
-        .env("PATH", "/nonexistent").output().unwrap().status.code();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_fplint"))
+            .arg("obligations")
+            .current_dir(&ws.0)
+            .env("CARGO_TARGET_DIR", &ws.0)
+            .env("PATH", "/nonexistent")
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
     let warm = || {
         let out = Command::new(env!("CARGO_BIN_EXE_fplint"))
-            .arg("obligations").current_dir(&ws.0).env("CARGO_TARGET_DIR", &ws.0)
-            .output().unwrap();
+            .arg("obligations")
+            .current_dir(&ws.0)
+            .env("CARGO_TARGET_DIR", &ws.0)
+            .output()
+            .unwrap();
         assert!(out.status.success(), "{out:?}");
         assert_eq!(run(), Some(0));
     };
-    for (path, from, to) in [(manifest, "cache_a", "cache_b"), (ws.0.join("Cargo.lock"), "# a", "# b")] {
+    for (path, from, to) in [
+        (manifest, "cache_a", "cache_b"),
+        (ws.0.join("Cargo.lock"), "# a", "# b"),
+    ] {
         warm();
         let time = fs::metadata(&path).unwrap().modified().unwrap();
         let content = fs::read_to_string(&path).unwrap();
@@ -650,6 +710,9 @@ fn autoregressive_prunes_struct_lifetime_and_uses_granular_cast_lints() {
         .iter()
         .filter_map(|f| f.get("rule").and_then(json::Json::text))
         .collect();
-    assert!(strict_rules.contains(&"struct-lifetime"), "{strict_rules:?}");
+    assert!(
+        strict_rules.contains(&"struct-lifetime"),
+        "{strict_rules:?}"
+    );
     assert!(strict_rules.contains(&"as_conversions"), "{strict_rules:?}");
 }

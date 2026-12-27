@@ -95,7 +95,11 @@ pub(super) fn inline_scope(s: &Syntax, base: &[String], at: usize) -> Vec<String
     scope
 }
 
-pub(super) fn scan_file_scopes(s: &Syntax, base: &[String], impl_blocks: &[ImplBlock]) -> FileScopes {
+pub(super) fn scan_file_scopes(
+    s: &Syntax,
+    base: &[String],
+    impl_blocks: &[ImplBlock],
+) -> FileScopes {
     let child_modules: BTreeSet<_> = (0..s.tokens.len())
         .filter(|&i| s.text(i) == "mod" && is_ident(s.text(i + 1)))
         .map(|i| (inline_scope(s, base, i), s.text(i + 1).to_owned()))
@@ -707,7 +711,9 @@ fn parse_type_expr(
     if i >= end {
         return ReceiverType::Unknown;
     }
-    if i + 1 == end && s.text(i) == "usize" { return ReceiverType::Index; }
+    if i + 1 == end && s.text(i) == "usize" {
+        return ReceiverType::Index;
+    }
     if s.text(i) == "[" || (s.text(i) == "Vec" && s.text(i + 1) == "<") {
         let (begin, close) = if s.text(i) == "[" {
             (i + 1, s.mate(i))

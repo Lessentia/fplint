@@ -59,7 +59,10 @@ fn a_long_cycle_preserves_reachable_effects() {
     shell.push_str("pub fn step_12() { let _ = std::env::var(\"FLAG\"); step_0(); }");
     let sources = vec![
         ("src/shell.rs".into(), shell),
-        ("src/domain/mod.rs".into(), "pub fn start() { crate::shell::step_0() }".into()),
+        (
+            "src/domain/mod.rs".into(),
+            "pub fn start() { crate::shell::step_0() }".into(),
+        ),
     ];
     let graph = ProjectGraph::build(&sources, &default_pure(), &SealManifest::default());
     let leaks = graph.transitive_pure_leaks();
@@ -93,11 +96,16 @@ fn impl_parameter_shadowing_a_concrete_type_stays_unresolved() {
     let generic = graph.find_symbol("generic")[0];
     assert!(!generic.effects.has_known_effect());
     assert_eq!(generic.effects.unresolved.len(), 2, "{:?}", generic.effects);
-    assert!(graph.find_symbol("use_concrete")[0].callees.iter().any(|edge| {
-        let target = &graph.nodes[edge.target];
-        target.impl_target.as_deref() == Some("W") && target.name == "enabled"
-    }));
-    assert!(graph.find_symbol("use_concrete")[0].effects.has_known_effect());
+    assert!(graph.find_symbol("use_concrete")[0]
+        .callees
+        .iter()
+        .any(|edge| {
+            let target = &graph.nodes[edge.target];
+            target.impl_target.as_deref() == Some("W") && target.name == "enabled"
+        }));
+    assert!(graph.find_symbol("use_concrete")[0]
+        .effects
+        .has_known_effect());
 }
 
 #[test]
@@ -269,10 +277,17 @@ fn graph_renders_valid_json_and_compact_within_budget() {
     assert_eq!(parsed.get("leaks").unwrap().items().len(), 1);
 
     let sym_compact = render::render_target(&graph, "stamp", &Format::Compact, 200, true).unwrap();
-    assert!(sym_compact.contains("TRANSITIVE:std::time") || sym_compact.contains("SystemTime::now"), "{sym_compact}");
-    assert!(sym_compact.contains("shell::clock::now_ms"), "{sym_compact}");
+    assert!(
+        sym_compact.contains("TRANSITIVE:std::time") || sym_compact.contains("SystemTime::now"),
+        "{sym_compact}"
+    );
+    assert!(
+        sym_compact.contains("shell::clock::now_ms"),
+        "{sym_compact}"
+    );
 
-    let sym_json = render::render_target(&graph, "src/domain/order.rs:3", &Format::Json, 200, true).unwrap();
+    let sym_json =
+        render::render_target(&graph, "src/domain/order.rs:3", &Format::Json, 200, true).unwrap();
     assert_eq!(json::parse(&sym_json).unwrap().items().len(), 1);
 }
 

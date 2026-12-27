@@ -12,12 +12,7 @@ mod scopes;
 #[cfg(test)]
 mod tests;
 
-use super::{
-    config::PureConfig,
-    report::Principle,
-    rules::Hit,
-    seal::SealManifest,
-};
+use super::{config::PureConfig, report::Principle, rules::Hit, seal::SealManifest};
 use std::collections::BTreeMap;
 
 /// Policy dimension: what static boundary applies to this module/crate.
@@ -263,16 +258,15 @@ pub struct ProjectGraph {
 pub type CrateImports = BTreeMap<(String, String), String>;
 
 impl ProjectGraph {
-    pub fn build(
-        sources: &[(String, String)],
-        pure: &PureConfig,
-        manifest: &SealManifest,
-    ) -> Self {
+    pub fn build(sources: &[(String, String)], pure: &PureConfig, manifest: &SealManifest) -> Self {
         Self::with_imports(sources, pure, manifest, &CrateImports::new())
     }
 
     pub fn with_imports(
-        sources: &[(String, String)], pure: &PureConfig, manifest: &SealManifest, imports: &CrateImports,
+        sources: &[(String, String)],
+        pure: &PureConfig,
+        manifest: &SealManifest,
+        imports: &CrateImports,
     ) -> Self {
         let mut graph = index::index_project(sources, pure, manifest, imports);
         propagate_effects(&mut graph.nodes);

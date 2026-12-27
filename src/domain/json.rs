@@ -135,8 +135,8 @@ fn number(bytes: &[u8], at: usize) -> Result<(Json, usize), JsonError> {
         end += usize::from(matches!(bytes.get(end), Some(b'+' | b'-')));
         end = digits(bytes, end)?;
     }
-    let text =
-        std::str::from_utf8(bytes.get(at..end).ok_or(JsonError { at })?).map_err(|_| JsonError { at })?;
+    let text = std::str::from_utf8(bytes.get(at..end).ok_or(JsonError { at })?)
+        .map_err(|_| JsonError { at })?;
     Ok((Json::Num(text.to_owned()), end))
 }
 
@@ -297,7 +297,10 @@ mod tests {
         let span = &parsed.get("message").unwrap().get("spans").unwrap().items()[0];
         assert_eq!(span.get("line_start").unwrap().number(), Some(12));
         assert!(span.get("is_primary").unwrap().is_true());
-        assert_eq!(parsed.get("message").unwrap().get("code"), Some(&Json::Null));
+        assert_eq!(
+            parsed.get("message").unwrap().get("code"),
+            Some(&Json::Null)
+        );
     }
 
     #[test]
@@ -313,7 +316,11 @@ mod tests {
             let mut input = String::new();
             for i in 0..32 {
                 state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-                let value = if i % 2 == 0 { state % 128 } else { state % 0x110000 };
+                let value = if i % 2 == 0 {
+                    state % 128
+                } else {
+                    state % 0x110000
+                };
                 input.push(char::from_u32(value).unwrap_or('?'));
             }
             let encoded = escape_json_str(&input);

@@ -201,7 +201,8 @@ pub(crate) fn cfg_test_child_files(sources: &[(String, String)]) -> BTreeSet<Str
                     mod_stack.push((matching_close(&tokens, i + 2) + 1, name.to_owned()));
                 }
             }
-            let is_outer_attr = t.is_punct('#') && tokens.get(i + 1).is_some_and(|n| n.is_punct('['));
+            let is_outer_attr =
+                t.is_punct('#') && tokens.get(i + 1).is_some_and(|n| n.is_punct('['));
             if is_outer_attr {
                 let end = matching_close(&tokens, i + 1);
                 if test_attribute(tokens.get(i + 2..end).unwrap_or(&[])) {

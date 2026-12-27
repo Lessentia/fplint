@@ -203,7 +203,11 @@ impl ResolvedGraph {
                     })
             })
             .collect();
-        out.sort_by(|a, b| a.name.cmp(&b.name).then(a.manifest_path.cmp(&b.manifest_path)));
+        out.sort_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then(a.manifest_path.cmp(&b.manifest_path))
+        });
         out
     }
 
@@ -367,22 +371,32 @@ impl CrateAttrAudit {
         let mut out = Vec::new();
         if !self.present.contains(&RequiredForbid::UnsafeCode) {
             if deny_only.contains(&RequiredForbid::UnsafeCode) {
-                out.push("unsafe_code is deny in Cargo.toml (allows #[allow]; raise to forbid)".into());
+                out.push(
+                    "unsafe_code is deny in Cargo.toml (allows #[allow]; raise to forbid)".into(),
+                );
             } else {
                 out.push("#![forbid(unsafe_code)]".into());
             }
         }
         let mut clippy_missing = Vec::new();
         for (req, name) in [
-            (RequiredForbid::DisallowedMethods, "clippy::disallowed_methods"),
+            (
+                RequiredForbid::DisallowedMethods,
+                "clippy::disallowed_methods",
+            ),
             (RequiredForbid::DisallowedTypes, "clippy::disallowed_types"),
-            (RequiredForbid::DisallowedMacros, "clippy::disallowed_macros"),
+            (
+                RequiredForbid::DisallowedMacros,
+                "clippy::disallowed_macros",
+            ),
         ] {
             if self.present.contains(&req) {
                 continue;
             }
             if deny_only.contains(&req) {
-                out.push(format!("{name} is deny in Cargo.toml (allows #[allow]; raise to forbid)"));
+                out.push(format!(
+                    "{name} is deny in Cargo.toml (allows #[allow]; raise to forbid)"
+                ));
             } else {
                 clippy_missing.push(name);
             }
@@ -430,11 +444,7 @@ pub fn audit_manifest_lints(
     out
 }
 
-fn parse_toml_lint_sections(
-    src: &str,
-    workspace_mode: bool,
-    out: &mut ManifestLintAudit,
-) -> bool {
+fn parse_toml_lint_sections(src: &str, workspace_mode: bool, out: &mut ManifestLintAudit) -> bool {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Sec {
         Other,
@@ -466,7 +476,9 @@ fn parse_toml_lint_sections(
         let val = v.trim();
         match sec {
             Sec::LintsRoot if key == "workspace" && val == "true" => inherits_workspace = true,
-            Sec::Rust if key == "unsafe_code" => record_toml_lint_level(val, RequiredForbid::UnsafeCode, out),
+            Sec::Rust if key == "unsafe_code" => {
+                record_toml_lint_level(val, RequiredForbid::UnsafeCode, out)
+            }
             Sec::Clippy => {
                 let req = match key {
                     "disallowed_methods" => Some(RequiredForbid::DisallowedMethods),
@@ -538,7 +550,10 @@ fn extract_lint_level(raw_val: &str) -> Option<String> {
 }
 
 fn unquote_toml_str(raw: &str) -> Option<String> {
-    if raw.len() >= 2 && ((raw.starts_with('"') && raw.ends_with('"')) || (raw.starts_with('\'') && raw.ends_with('\''))) {
+    if raw.len() >= 2
+        && ((raw.starts_with('"') && raw.ends_with('"'))
+            || (raw.starts_with('\'') && raw.ends_with('\'')))
+    {
         Some(raw[1..raw.len() - 1].to_owned())
     } else {
         None
@@ -738,11 +753,7 @@ fn starts_with_not_test(body: &[Token<&str>]) -> bool {
         && body[4].is_punct(',')
 }
 
-fn record_forbid_items(
-    items: &[Token<&str>],
-    unconditional: bool,
-    audit: &mut CrateAttrAudit,
-) {
+fn record_forbid_items(items: &[Token<&str>], unconditional: bool, audit: &mut CrateAttrAudit) {
     let mut parts = Vec::new();
     let mut cur = String::new();
     for tok in items {
@@ -971,8 +982,10 @@ mod tests {
     #[test]
     fn crate_attr_and_clippy_audits_reject_comments_and_accept_templates() {
         assert!(audit_boundary_clippy_toml(Some(BOUNDARIES_CLIPPY_TOML_TEMPLATE)).is_empty());
-        assert!(!audit_boundary_clippy_toml(Some(super::super::config::CLIPPY_TOML_TEMPLATE))
-            .is_empty());
+        assert!(
+            !audit_boundary_clippy_toml(Some(super::super::config::CLIPPY_TOML_TEMPLATE))
+                .is_empty()
+        );
 
         let commented = "// #![forbid(unsafe_code)]\nconst S: &str = \"#![forbid(unsafe_code)]\";";
         assert!(!audit_crate_attributes(commented)

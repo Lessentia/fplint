@@ -191,7 +191,10 @@ pub fn verdict(report: &Report) -> Verdict {
     if !report.tool_problems.is_empty() {
         Verdict::ToolFailure
     } else if !report.errors.is_empty()
-        || report.findings.iter().any(|f| f.severity == Severity::Error)
+        || report
+            .findings
+            .iter()
+            .any(|f| f.severity == Severity::Error)
         || has_denied
     {
         Verdict::Violations
@@ -360,7 +363,10 @@ pub fn render_json(r: &Report) -> String {
         Verdict::Violations => "violations",
     };
     let visible = if r.repair_packet.is_some() {
-        r.errors.first().map(std::slice::from_ref).unwrap_or_default()
+        r.errors
+            .first()
+            .map(std::slice::from_ref)
+            .unwrap_or_default()
     } else {
         &r.errors
     };
@@ -534,6 +540,7 @@ mod tests {
         partial.findings.push(finding(1, Principle::P6));
         assert_eq!(verdict(&partial), Verdict::Violations);
         assert_eq!(partial.coverage.completeness(), "partial");
-        assert!(render_compact(&partial, false).contains("completeness=partial, skipped=clippy,typecheck"));
+        assert!(render_compact(&partial, false)
+            .contains("completeness=partial, skipped=clippy,typecheck"));
     }
 }

@@ -144,9 +144,10 @@ pub(crate) fn check_detailed_with_context(
         })
     };
     for hit in hits {
-        let directive = allows.iter_mut().rev().find(|a| {
-            a.has_reason && a.rule == hit.rule && only_attrs_between(a.line, hit.line)
-        });
+        let directive = allows
+            .iter_mut()
+            .rev()
+            .find(|a| a.has_reason && a.rule == hit.rule && only_attrs_between(a.line, hit.line));
         if let Some(allow) = directive {
             allow.used = true;
         } else {

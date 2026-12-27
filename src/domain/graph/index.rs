@@ -139,9 +139,8 @@ fn index_file(
         let impl_target = owner.map(|block| block.target.clone());
         let qualified_name = format_qualified(&fn_scope, impl_target.as_deref(), &f.name);
         let signature = extract_signature(src, &syntax, f.start, f.body.start);
-        let return_type = super::scopes::declared_return_type(
-            &syntax, f.start, f.body.start, owner, &shadowed,
-        );
+        let return_type =
+            super::scopes::declared_return_type(&syntax, f.start, f.body.start, owner, &shadowed);
         let is_pub = signature.starts_with("pub");
         let end_line = syntax
             .tokens
@@ -258,7 +257,11 @@ fn parse_impl_header(s: &Syntax, start: usize) -> Option<ImplBlock> {
             "{" if angles == 0 => {
                 let end = s.mate(i)?;
                 let target = if after_for { candidate } else { before_for }?;
-                return Some(ImplBlock { target, generics, body: i..end });
+                return Some(ImplBlock {
+                    target,
+                    generics,
+                    body: i..end,
+                });
             }
             ";" if angles == 0 => return None,
             "(" | "[" => i = s.mate(i)?,
@@ -356,7 +359,13 @@ fn body_effects(
     if lo >= hi {
         return Vec::new();
     }
-    effects::effects_in_range(prod_tokens, lo..hi, use_aliases, use_spans, forbidden_crates)
+    effects::effects_in_range(
+        prod_tokens,
+        lo..hi,
+        use_aliases,
+        use_spans,
+        forbidden_crates,
+    )
 }
 
 fn collect_types(file: &str, module_path: &[String], s: &Syntax, types: &mut Vec<TypeDef>) {

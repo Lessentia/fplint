@@ -185,7 +185,10 @@ fn diagnostic(event: &Json, message: &Json) -> Result<CargoEvent, String> {
             .map(str::to_string),
         message: text_of(message.get("message")),
         col: location.map_or(0, |p| p.column_start),
-        context: location.and_then(|p| p.text.first()).cloned().unwrap_or_default(),
+        context: location
+            .and_then(|p| p.text.first())
+            .cloned()
+            .unwrap_or_default(),
         notes,
         file,
         line,
@@ -248,7 +251,9 @@ pub fn classify(diagnostic: Diagnostic) -> Option<Classified> {
 /// while integer and float-to-int truncations remain errors.
 pub fn classify_for(diagnostic: Diagnostic, profile: super::config::Profile) -> Option<Classified> {
     let code = diagnostic.code.clone().unwrap_or_default();
-    if code == "clippy::wildcard_enum_match_arm" && diagnostic.message.starts_with(REQUIRED_WILDCARD) {
+    if code == "clippy::wildcard_enum_match_arm"
+        && diagnostic.message.starts_with(REQUIRED_WILDCARD)
+    {
         return None;
     }
     if code == "clippy::cast_possible_truncation"
@@ -259,20 +264,22 @@ pub fn classify_for(diagnostic: Diagnostic, profile: super::config::Profile) -> 
     }
     let known = TABLE.iter().find(|(lint, _, _)| *lint == code);
     let classified = match (known, diagnostic.level) {
-        (Some((_, principle, hint)), Level::Error | Level::Warning) => Classified::Finding(Finding {
-            stable_id: stable_id(short_name(&code), &diagnostic.file, &diagnostic.context),
-            col: diagnostic.col,
-            severity: Severity::Error,
-            file: diagnostic.file,
-            line: diagnostic.line,
-            principle: *principle,
-            rule: short_name(&code).to_string(),
-            hint: if hint.is_empty() {
-                own_words(&diagnostic.message, &diagnostic.notes)
-            } else {
-                (*hint).to_string()
-            },
-        }),
+        (Some((_, principle, hint)), Level::Error | Level::Warning) => {
+            Classified::Finding(Finding {
+                stable_id: stable_id(short_name(&code), &diagnostic.file, &diagnostic.context),
+                col: diagnostic.col,
+                severity: Severity::Error,
+                file: diagnostic.file,
+                line: diagnostic.line,
+                principle: *principle,
+                rule: short_name(&code).to_string(),
+                hint: if hint.is_empty() {
+                    own_words(&diagnostic.message, &diagnostic.notes)
+                } else {
+                    (*hint).to_string()
+                },
+            })
+        }
         (None, Level::Error) if !is_lint_name(&code) => Classified::Error(CompileError {
             file: diagnostic.file,
             line: diagnostic.line,
@@ -305,15 +312,19 @@ fn short_name(code: &str) -> &str {
 /// Текст clippy вместе с причиной, заданной в `clippy.toml`.
 /// Служебные примечания о том, где включён lint, причиной не считаются.
 fn own_words(message: &str, notes: &[String]) -> String {
-    let is_service =
-        |note: &&String| note.starts_with("requested on the command line") || note.starts_with("`#[");
+    let is_service = |note: &&String| {
+        note.starts_with("requested on the command line") || note.starts_with("`#[")
+    };
     match notes.iter().find(|note| !is_service(note)) {
         Some(reason) => format!("{message}: {reason}"),
         None => message.to_string(),
     }
 }
 
-pub fn build_result(stdout: &str, r: &mut super::report::Report) -> Result<(Option<bool>, bool), String> {
+pub fn build_result(
+    stdout: &str,
+    r: &mut super::report::Report,
+) -> Result<(Option<bool>, bool), String> {
     build_result_for(stdout, super::config::Profile::Autoregressive, r)
 }
 
@@ -325,7 +336,8 @@ pub fn build_result_for(
     let mut finished = None;
     let mut explained = false;
     for line in stdout.lines() {
-        let event = json::parse(line).map_err(|e| format!("invalid cargo JSON at byte {}", e.at))?;
+        let event =
+            json::parse(line).map_err(|e| format!("invalid cargo JSON at byte {}", e.at))?;
         if event.get("reason").and_then(Json::text) == Some("compiler-message") {
             r.coverage.raw_clippy_bytes += event
                 .get("message")
@@ -437,8 +449,12 @@ mod tests {
 
     #[test]
     fn configured_lint_reports_reason_from_clippy_toml() {
-        let diagnostic =
-            parse_cargo_line(&line("warning", r#"{"code":"clippy::disallowed_types"}"#, true)).unwrap();
+        let diagnostic = parse_cargo_line(&line(
+            "warning",
+            r#"{"code":"clippy::disallowed_types"}"#,
+            true,
+        ))
+        .unwrap();
         let Some(Classified::Finding(finding)) = classify(diagnostic) else {
             panic!("ожидалось нарушение");
         };
@@ -498,7 +514,13 @@ mod tests {
         let error = line("error", "null", false);
         let done = r#"{"reason":"build-finished","success":false}"#;
         let mut r = Report::default();
-        record_build(format!("{error}\n{done}").as_bytes(), false, "failure", &mut r).unwrap();
+        record_build(
+            format!("{error}\n{done}").as_bytes(),
+            false,
+            "failure",
+            &mut r,
+        )
+        .unwrap();
         assert_eq!((&*r.errors[0].file, r.errors[0].line), ("<unknown>", 0));
         assert_eq!(verdict(&r), Verdict::Violations);
         for stream in [
@@ -508,7 +530,9 @@ mod tests {
             "",
             r#"{"reason":"build-finished","success":0}"#,
         ] {
-            assert!(record_build(stream.as_bytes(), true, "cause", &mut Report::default()).is_err());
+            assert!(
+                record_build(stream.as_bytes(), true, "cause", &mut Report::default()).is_err()
+            );
         }
         assert!(matches!(
             cargo_event(r#"{"reason":"compiler-artifact"}"#),
@@ -536,7 +560,10 @@ mod tests {
         ))
         .unwrap();
         f64_cast.message = "casting `f64` to `f32` may truncate the value".to_string();
-        assert_eq!(classify_for(f64_cast.clone(), Profile::Autoregressive), None);
+        assert_eq!(
+            classify_for(f64_cast.clone(), Profile::Autoregressive),
+            None
+        );
         assert_eq!(classify_for(f64_cast.clone(), Profile::Standard), None);
         assert!(matches!(
             classify_for(f64_cast, Profile::Strict),

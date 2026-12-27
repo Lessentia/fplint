@@ -107,7 +107,8 @@ fn telemetry_compares_real_consecutive_sources() {
     );
     let stats = p.run(&["stats", "events.jsonl"], 0);
     assert!(
-        stats.contains("Backtrack Depth (mean / max / p90): 5.0 / 10 / 10 tokens") && stats.contains("Reopened Contracts: 1"),
+        stats.contains("Backtrack Depth (mean / max / p90): 5.0 / 10 / 10 tokens")
+            && stats.contains("Reopened Contracts: 1"),
         "{stats}"
     );
 }

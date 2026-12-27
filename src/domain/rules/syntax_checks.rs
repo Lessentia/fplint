@@ -191,15 +191,12 @@ pub(crate) fn silent_ok_discard<S: AsRef<str>>(tokens: &[Token<S>]) -> Vec<Hit> 
     let mut hits = Vec::new();
     let mut i = 0;
     while i + 3 < tokens.len() {
-        if tokens[i].is_ident("let")
-            && tokens[i + 1].is_ident("_")
-            && tokens[i + 2].is_punct('=')
-        {
+        if tokens[i].is_ident("let") && tokens[i + 1].is_ident("_") && tokens[i + 2].is_punct('=') {
             let mut end = i + 3;
             let mut depth = 0usize;
             while end < tokens.len() {
                 match tokens[end].punct() {
-                    Some(';' ) if depth == 0 => break,
+                    Some(';') if depth == 0 => break,
                     Some('(' | '[' | '{') => depth += 1,
                     Some(')' | ']' | '}') => depth = depth.saturating_sub(1),
                     _ => {}

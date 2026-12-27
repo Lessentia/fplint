@@ -49,7 +49,10 @@ fn delimiters(tokens: &[Word]) -> Vec<Option<usize>> {
             "(" | "[" | "{" => stack.push((i, t.text.as_str())),
             ")" | "]" | "}" => {
                 if let Some((j, open)) = stack.pop() {
-                    if matches!((open, t.text.as_str()), ("(", ")") | ("[", "]") | ("{", "}")) {
+                    if matches!(
+                        (open, t.text.as_str()),
+                        ("(", ")") | ("[", "]") | ("{", "}")
+                    ) {
                         if let Some(slot) = mates.get_mut(i) {
                             *slot = Some(j);
                         }
@@ -155,13 +158,17 @@ impl Syntax {
         let attr = self.spell(bracket + 1..end);
         let strs: Vec<_> = attr.iter().map(String::as_str).collect();
         match strs.as_slice() {
-            ["test"] | ["tokio" | "async_std" | "actix_rt", ":", ":", "test", ..] | ["rstest", ..] => {
+            ["test"]
+            | ["tokio" | "async_std" | "actix_rt", ":", ":", "test", ..]
+            | ["rstest", ..] => {
                 attrs.harness_test = true;
                 attrs.test = true
             }
             ["cfg", "(", predicate @ .., ")"] if requires_test(predicate) => attrs.test = true,
             ["ignore", ..] => attrs.ignores.push(attr),
-            ["cfg_attr", "(", ..] if self.cfg_attr_ignores(bracket + 3, end) => attrs.ignores.push(attr),
+            ["cfg_attr", "(", ..] if self.cfg_attr_ignores(bracket + 3, end) => {
+                attrs.ignores.push(attr)
+            }
             _ => {}
         }
         self.exclude(i..end + 1);
@@ -232,7 +239,8 @@ impl Syntax {
                     | ":"
             ) {
                 if attrs.test {
-                    if self.text(i) == "use" && !self.functions.iter().any(|f| f.body.contains(&i)) {
+                    if self.text(i) == "use" && !self.functions.iter().any(|f| f.body.contains(&i))
+                    {
                         if let Some(end) = (i..self.tokens.len()).find(|j| self.text(*j) == ";") {
                             self.record_test_item(attrs.first_attr.unwrap_or(i), end + 1);
                         }
@@ -248,7 +256,8 @@ impl Syntax {
                         }
                         j += 1;
                     }
-                    if self.text(i) != "use" && !self.functions.iter().any(|f| f.body.contains(&i)) {
+                    if self.text(i) != "use" && !self.functions.iter().any(|f| f.body.contains(&i))
+                    {
                         let end = j + usize::from(self.text(j) == ";");
                         self.record_test_item(attrs.first_attr.unwrap_or(i), end);
                     }
