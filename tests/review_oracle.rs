@@ -112,8 +112,7 @@ fn copy_sources(repo: &Repo, path: &Path) {
     }
 }
 
-#[test]
-fn review_matches_exact_nested_assertions_and_macro_tests_in_fplint() {
+fn self_review_repo() -> Repo {
     let repo = Repo::new("self-review");
     for path in ["src", "Cargo.toml", "Cargo.lock", "clippy.toml"] {
         copy_sources(&repo, Path::new(path));
@@ -122,6 +121,50 @@ fn review_matches_exact_nested_assertions_and_macro_tests_in_fplint() {
         "ws/Cargo.toml",
         "[workspace]\nmembers=['member']\nresolver='2'\n",
     );
+    repo
+}
+
+#[test]
+fn review_records_a_macro_test_build_failure_on_the_overlaid_base() {
+    let repo = self_review_repo();
+    repo.commit_all("before adding a new policy entry point");
+    let file = "ws/member/src/domain/review.rs";
+    let mut source = fs::read_to_string("src/domain/review.rs").unwrap();
+    source.push_str(
+        r#"
+fn blocks_deletion() -> bool { blocks_test_edit(&["all".into()], "deleted") }
+#[cfg(test)] mod deletion {
+    macro_rules! policy {
+        ($name:ident) => { #[test] fn $name() { assert!(super::blocks_deletion()); } };
+    }
+    policy!(deletion_is_blocked);
+}
+"#,
+    );
+    repo.write(file, &source);
+    let out = Command::new(env!("CARGO_BIN_EXE_fplint"))
+        .current_dir(repo.0.join("ws/member"))
+        .args(["review", "HEAD", "--format", "json", "--require-regression"])
+        .output()
+        .unwrap();
+    let raw = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{raw}");
+    let report = json::parse(&raw).unwrap();
+    let rows = report.get("counterfactual").unwrap().items();
+    assert_eq!(rows.len(), 1, "missing macro build evidence\n{raw}");
+    let row = &rows[0];
+    assert_eq!(row.get("status").unwrap().text(), Some("inconclusive"));
+    let obs = row.get("observation").unwrap();
+    assert_eq!(obs.get("base_reason").unwrap().text(), Some("build-failed"));
+    let base = obs.get("base").unwrap().items();
+    assert_eq!(base.len(), 1);
+    assert_eq!(base[0].text(), Some("build-failed"));
+    assert!(obs.get("candidate").unwrap().items().is_empty());
+}
+
+#[test]
+fn review_matches_exact_nested_assertions_and_macro_tests_in_fplint() {
+    let repo = self_review_repo();
     let file = "ws/member/src/domain/review.rs";
     let original = fs::read_to_string("src/domain/review.rs").unwrap();
     let candidate = format!(

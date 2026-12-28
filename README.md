@@ -45,6 +45,10 @@ For custom assertion messages, review checks the panic location against the test
 
 Review checks standard assertions in the named test. It can also recognize a standard assertion diagnostic in a test helper in another module or file within the snapshot. An assertion inside a different `#[test]` cannot serve as helper evidence. For a panic reported at a macro invocation, review requires a visible local generator with one direct assertion and a standard assertion diagnostic. It cannot resolve arbitrary macro expansions or caller tracking. Multiple panic headers, including a caught panic before another failure, leave the cause inconclusive. A missing API on the base is a build failure and supplies no evidence of changed runtime behavior.
 
+The stricter checks can leave a local helper macro such as `check!()` inside a test or a qualified third-party assertion such as `pretty_assertions::assert_eq!` inconclusive. A wrong panic message in a `#[should_panic(expected = "...")]` test is also inconclusive. A setup error could produce that mismatch.
+
+Changing an item-level macro in test code can trigger an extra clean-base build even when it generates no tests. If review cannot attribute a listed test to the changed invocation, it reports an inconclusive `<macro>` row. This can happen when the macro generates a nested module or a new binary or workspace member has no comparable base target. For a single owning target, the JSON observation distinguishes a failed base build or timeout from a test that was never run.
+
 ## Explore the code
 
 ```sh

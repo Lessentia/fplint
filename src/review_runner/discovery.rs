@@ -56,6 +56,7 @@ pub(super) fn discover(
     let mut cache = BTreeMap::new();
     for (file, changes) in ctx.macros {
         let mut reason = "no uniquely attributable macro test in the selected targets";
+        let mut base_failure = None;
         let mut resolved = BTreeSet::new();
         for (target, prefix) in plan.owners.get(file).into_iter().flatten() {
             let Some(names) = candidate.get(target) else {
@@ -63,6 +64,18 @@ pub(super) fn discover(
             };
             if !overlay.test_bins.contains(target) {
                 reason = "macro target missing or did not compile on the overlaid base";
+                // A file-level row cannot attribute one owner's failure to other targets.
+                if plan.owners[file].len() == 1 {
+                    base_failure = match overlay
+                        .target_errors
+                        .get(target)
+                        .or(overlay.fallback_error.as_ref())
+                    {
+                        Some(SingleRunOutcome::CompileError(_)) => Some("build-failed"),
+                        Some(SingleRunOutcome::TimedOut) => Some("timeout"),
+                        _ => None,
+                    };
+                }
                 continue;
             }
             let pair = cache.entry(target).or_insert_with(|| {
@@ -106,12 +119,12 @@ pub(super) fn discover(
             }
         }
         if resolved.len() != changes.len() {
-            results.push(CounterfactualEvidence::unexecuted(
-                file,
-                None,
-                ctx.base_sha,
-                reason,
-            ));
+            let mut row = CounterfactualEvidence::unexecuted(file, None, ctx.base_sha, reason);
+            if let Some(failure) = base_failure {
+                row.observation.base.push(failure);
+                row.observation.base_reason = failure;
+            }
+            results.push(row);
         }
     }
     Ok(generated)
