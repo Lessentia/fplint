@@ -179,6 +179,31 @@ impl Syntax {
                 .and_then(|j| self.mate(j))
                 .unwrap_or(self.tokens.len());
             self.test_crate |= scope_end == self.tokens.len();
+            // An inner gate owns the whole module, including ordinary helpers.
+            // Overlay its declaration as one item, just like an outer cfg(test).
+            if let Some((_, span)) = self.modules.iter().rev().find(|(_, r)| r.end == scope_end) {
+                let mut start = span.start - 2; // mod <name> {
+                let vis = start.checked_sub(1).and_then(|j| {
+                    if self.text(j) == ")" {
+                        self.mate(j)?.checked_sub(1)
+                    } else {
+                        Some(j)
+                    }
+                });
+                if let Some(j) = vis.filter(|&j| self.text(j) == "pub") {
+                    start = j;
+                }
+                while start >= 2 && self.text(start - 1) == "]" {
+                    let Some(j) = self.mate(start - 1).and_then(|k| k.checked_sub(1)) else {
+                        break;
+                    };
+                    if self.text(j) != "#" {
+                        break;
+                    }
+                    start = j;
+                }
+                self.record_test_item(start, scope_end + 1);
+            }
             self.exclude(i..scope_end);
         }
         if inner {

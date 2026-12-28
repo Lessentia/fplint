@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 (unreleased)
+
+### Fixed
+- `fplint review` now checks assertion locations in nested tests and helpers, including assertions with custom messages. Ambiguous panic sites remain inconclusive.
+- Review discovers changed macro-generated tests by comparing Cargo test inventories and reports the observed runs in JSON.
+
 ## 0.9.1 — 2026-12-06
 
 ### Fixed

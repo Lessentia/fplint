@@ -178,44 +178,81 @@ pub(crate) fn item_end<S: AsRef<str>>(tokens: &[Token<S>], from: usize) -> usize
     tokens.len()
 }
 
-/// Resolve out-of-line child files declared behind `#[cfg(test)] mod <name>;`.
+/// Resolve conventional out-of-line modules gated directly or by an inline ancestor.
 pub(crate) fn cfg_test_child_files(sources: &[(String, String)]) -> BTreeSet<String> {
     let mut exact = BTreeSet::new();
     let mut prefixes = Vec::new();
     for (file, src) in sources {
+        if !src.contains("mod") || !src.contains("test") {
+            continue;
+        }
         let mut tokens = lex_full(src).tokens;
         index_closes(&mut tokens);
-        let base = module_child_base(file);
-        let mut mod_stack: Vec<(usize, String)> = Vec::new();
+        let mut base = module_child_base(file);
+        let mut parents = Vec::new();
+        let mut test_scope = false;
+        let mut test_item = false;
+        let mut custom_path = false;
         let mut i = 0;
         while let Some(t) = tokens.get(i) {
-            while mod_stack.last().is_some_and(|(end, _)| i >= *end) {
-                mod_stack.pop();
-            }
-            if t.is_ident("mod") {
-                if let (Some(name), Some(brace)) = (
-                    tokens.get(i + 1).and_then(Token::ident),
-                    tokens.get(i + 2).filter(|tok| tok.is_punct('{')),
-                ) {
-                    let _ = brace;
-                    mod_stack.push((matching_close(&tokens, i + 2) + 1, name.to_owned()));
+            if t.is_punct('#') {
+                let inner = tokens.get(i + 1).is_some_and(|n| n.is_punct('!'));
+                let bracket = i + 1 + usize::from(inner);
+                if tokens.get(bracket).is_some_and(|n| n.is_punct('[')) {
+                    let end = matching_close(&tokens, bracket);
+                    let attr = tokens.get(bracket + 1..end).unwrap_or_default();
+                    if inner {
+                        test_scope |= test_attribute(attr);
+                    } else {
+                        test_item |= test_attribute(attr);
+                        custom_path |= match attr.first().and_then(Token::ident) {
+                            Some("path") => true,
+                            Some("cfg_attr") => attr.iter().any(|a| a.is_ident("path")),
+                            _ => false,
+                        };
+                    }
+                    i = end + 1;
+                    continue;
                 }
             }
-            let is_outer_attr =
-                t.is_punct('#') && tokens.get(i + 1).is_some_and(|n| n.is_punct('['));
-            if is_outer_attr {
-                let end = matching_close(&tokens, i + 1);
-                if test_attribute(tokens.get(i + 2..end).unwrap_or(&[])) {
-                    if let Some(child) = out_of_line_mod_after(&tokens, end + 1) {
-                        let mut stem = base.clone();
-                        for (_, seg) in &mod_stack {
-                            push_path_seg(&mut stem, seg);
+            if t.is_ident("pub") {
+                i += 1;
+                if tokens.get(i).is_some_and(|n| n.is_punct('(')) {
+                    i = matching_close(&tokens, i) + 1;
+                }
+                continue;
+            }
+            let gated = test_scope || test_item;
+            let conventional_mod = t.is_ident("mod") && !custom_path;
+            test_item = false;
+            custom_path = false;
+            if conventional_mod {
+                if let Some(name) = tokens.get(i + 1).and_then(Token::ident) {
+                    match tokens.get(i + 2).and_then(Token::punct) {
+                        Some('{') => {
+                            parents.push((base.len(), test_scope));
+                            push_path_seg(&mut base, name);
+                            test_scope = gated;
+                            i += 3;
+                            continue;
                         }
-                        push_path_seg(&mut stem, child);
-                        exact.insert(format!("{stem}.rs"));
-                        prefixes.push(format!("{stem}/"));
+                        Some(';') if gated => {
+                            let mut stem = base.clone();
+                            push_path_seg(&mut stem, name);
+                            exact.insert(format!("{stem}.rs"));
+                            prefixes.push(format!("{stem}/"));
+                        }
+                        _ => {}
                     }
                 }
+            } else if t.is_punct('}') {
+                if let Some((len, parent_test)) = parents.pop() {
+                    base.truncate(len);
+                    test_scope = parent_test;
+                }
+            } else if matches!(t.punct(), Some('(' | '[' | '{')) {
+                // Ignore non-module bodies, including quoted macro input.
+                i = matching_close(&tokens, i);
             }
             i += 1;
         }
@@ -252,25 +289,84 @@ fn push_path_seg(base: &mut String, seg: &str) {
     base.push_str(seg);
 }
 
-fn out_of_line_mod_after<S: AsRef<str>>(tokens: &[Token<S>], mut i: usize) -> Option<&str> {
-    while let Some(t) = tokens.get(i) {
-        if t.is_punct('#') && tokens.get(i + 1).is_some_and(|n| n.is_punct('[')) {
-            i = matching_close(tokens, i + 1) + 1;
-            continue;
-        }
-        if t.is_ident("pub") {
-            i += 1;
-            if tokens.get(i).is_some_and(|n| n.is_punct('(')) {
-                i = matching_close(tokens, i) + 1;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cfg_test_child_files_requires_a_conventional_test_only_declaration() {
+        let src = r#"
+            #[cfg(any(test, unix))] mod shared { mod helper; }
+            #[cfg(test)] fn check() {}
+            mod live;
+            stringify!(#[cfg(test)] mod quoted;);
+            mod inline {
+                #![cfg(test)]
+                #[path = "other.rs"] mod redirected;
+                mod child;
             }
-            continue;
+            #[cfg(test)] mod gated { mod nested { mod leaf; } mod sibling; }
+        "#;
+        let mut sources = vec![("lib.rs".into(), src.into())];
+        for file in [
+            "shared/helper.rs",
+            "live.rs",
+            "quoted.rs",
+            "inline/redirected.rs",
+            "inline/child/mod.rs",
+            "gated/nested/leaf.rs",
+            "gated/sibling.rs",
+            "gated.rs",
+        ] {
+            sources.push((file.into(), String::new()));
         }
-        break;
+        assert_eq!(
+            cfg_test_child_files(&sources),
+            BTreeSet::from([
+                "inline/child/mod.rs".into(),
+                "gated/nested/leaf.rs".into(),
+                "gated/sibling.rs".into(),
+            ])
+        );
     }
-    if tokens.get(i).is_some_and(|t| t.is_ident("mod"))
-        && tokens.get(i + 2).is_some_and(|t| t.is_punct(';'))
-    {
-        return tokens.get(i + 1).and_then(Token::ident);
+
+    #[test]
+    fn cfg_test_child_files_inherits_only_within_the_declaring_scope() {
+        for (root, base) in [
+            ("src/lib.rs", "src"),
+            ("src/main.rs", "src"),
+            ("src/api.rs", "src/api"),
+            ("src/api/mod.rs", "src/api"),
+        ] {
+            for depth in 0..=6 {
+                for gate in 0..=depth {
+                    let mut src = String::new();
+                    let mut dir = base.to_owned();
+                    for level in 0..=depth {
+                        if level == gate {
+                            src.push_str("#[cfg(all(test, unix))] #[allow(dead_code)] ");
+                        }
+                        if level < depth {
+                            src.push_str(&format!("pub(crate) mod m{level} {{ "));
+                            dir.push_str(&format!("/m{level}"));
+                        }
+                    }
+                    src.push_str("mod helper;");
+                    src.push_str(&"}".repeat(depth));
+                    src.push_str("mod live;");
+                    let expected = BTreeSet::from([
+                        format!("{dir}/helper.rs"),
+                        format!("{dir}/helper/deeper/mod.rs"),
+                    ]);
+                    let mut sources = vec![
+                        (root.to_owned(), src),
+                        (format!("{base}/live.rs"), String::new()),
+                        (format!("{dir}/helper_extra.rs"), String::new()),
+                    ];
+                    sources.extend(expected.iter().map(|file| (file.clone(), String::new())));
+                    assert_eq!(cfg_test_child_files(&sources), expected, "{sources:?}");
+                }
+            }
+        }
     }
-    None
 }

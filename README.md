@@ -41,6 +41,10 @@ Review records the base SHA and overlays the candidate's test code and declared 
 
 A test that passes on both snapshots yields `unchanged-behavior`, a normal result for a refactor. A base build failure or ambiguous fixture can yield `inconclusive`. Diverging observed results can yield `flaky`. Exit 0 means the review completed without a blocking finding, 1 means a policy or candidate failure, and 2 means review could not complete. Test-edit policies such as `--block-test-edit deleted` are optional.
 
+For custom assertion messages, review checks the panic location against the test source. For changed test macros it compares Cargo's test lists on the original base, the base with candidate tests, and the candidate. An existing generated test must also pass twice on the original base before it can prove a regression. JSON rows include an `observation` object with the target, discovery method, and per-run outcomes. An ambiguous macro expansion or panic site can remain inconclusive even when both base runs failed.
+
+Review checks standard assertions in the named test. It can also recognize a standard assertion diagnostic in a test helper in another module or file within the snapshot. An assertion inside a different `#[test]` cannot serve as helper evidence. For a panic reported at a macro invocation, review requires a visible local generator with one direct assertion and a standard assertion diagnostic. It cannot resolve arbitrary macro expansions or caller tracking. Multiple panic headers, including a caught panic before another failure, leave the cause inconclusive. A missing API on the base is a build failure and supplies no evidence of changed runtime behavior.
+
 ## Explore the code
 
 ```sh

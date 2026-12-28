@@ -21,6 +21,7 @@ use crate::{
     BTreeSet, Path, PathBuf,
 };
 use std::collections::BTreeMap;
+mod discovery;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum TargetSpec {
@@ -71,12 +72,16 @@ struct PackageGroup {
 
 struct TargetPlan {
     owners: BTreeMap<String, BTreeMap<TargetSpec, String>>,
+    workspace_rel: Option<PathBuf>,
+    test_roots: BTreeMap<TargetSpec, PathBuf>,
     groups: Vec<PackageGroup>,
     pkg_names: BTreeMap<String, String>,
 }
 
 // fplint: allow(struct-lifetime): the review command owns both snapshots until the scoped workers join.
 pub(crate) struct RunContext<'a> {
+    pub pristine: &'a Path,
+    pub macros: &'a BTreeMap<String, Vec<review::MacroChange>>,
     pub cargo: &'a Cargo,
     pub meta_json: Option<&'a json::Json>,
     pub cand_root: &'a Path,
@@ -114,6 +119,22 @@ pub(crate) fn run_counterfactual_fast(
     let cand_snap = match cand_res? {
         CandidateBuild::Ready(snap) => snap,
         CandidateBuild::CompileFailed(summary) => {
+            for (file, tests) in changed_tests {
+                let names = tests
+                    .iter()
+                    .map(|s| Some(s.as_str()))
+                    .chain(ctx.macros.contains_key(file).then_some(None));
+                for name in names {
+                    let mut row = CounterfactualEvidence::unexecuted(
+                        file,
+                        name,
+                        ctx.base_sha,
+                        "candidate test build failed before discovery",
+                    );
+                    row.observation.candidate.push("build-failed");
+                    report.counterfactual.push(row);
+                }
+            }
             report
                 .policy_violations
                 .push(format!("candidate failed to compile tests: {summary}"));
@@ -134,15 +155,25 @@ pub(crate) fn run_counterfactual_fast(
             listed.insert(target.clone(), names);
         }
     }
-    let (by_target, mut results) =
+    let (mut by_target, mut results) =
         resolve_tests_across_targets(&listed, changed_tests, &plan.owners, ctx.base_sha);
+    let generated = discovery::discover(
+        ctx,
+        &plan,
+        &listed,
+        &base_snap,
+        &mut by_target,
+        &mut results,
+    )?;
     let work: Vec<_> = by_target.into_iter().collect();
     let group_results: Vec<Result<Vec<CounterfactualEvidence>, String>> =
         std::thread::scope(|scope| {
             let handles: Vec<_> = work
                 .iter()
                 .map(|(cand_bin, names)| {
-                    scope.spawn(|| evaluate_target_group(ctx, cand_bin, &base_snap, names, report))
+                    scope.spawn(|| {
+                        evaluate_target_group(ctx, cand_bin, &base_snap, names, &plan, report)
+                    })
                 })
                 .collect();
             handles
@@ -153,8 +184,23 @@ pub(crate) fn run_counterfactual_fast(
                 })
                 .collect()
         });
-    for group in group_results {
-        results.extend(group?);
+    for ((target, _), group) in work.iter().zip(group_results) {
+        for mut row in group? {
+            if let TargetSpec::Named {
+                package,
+                kind,
+                name,
+            } = target
+            {
+                row.observation.package.clone_from(package);
+                row.observation.target_kind.clone_from(kind);
+                row.observation.target.clone_from(name);
+            }
+            if let Some(original) = generated.get(&(target.clone(), row.test_name.clone())) {
+                discovery::validate(ctx, target, original, &mut row)?;
+            }
+            results.push(row);
+        }
     }
     results.sort_by(|a, b| (&a.source_file, &a.test_name).cmp(&(&b.source_file, &b.test_name)));
     report.counterfactual.extend(results);
@@ -166,6 +212,7 @@ fn evaluate_target_group(
     target: &TargetSpec,
     base_snap: &CompiledSnapshot,
     sources: &BTreeMap<String, String>,
+    plan: &TargetPlan,
     report: &ReviewReport,
 ) -> Result<Vec<CounterfactualEvidence>, String> {
     let names: Vec<_> = sources.keys().cloned().collect();
@@ -209,11 +256,23 @@ fn evaluate_target_group(
             .map_err(|_| "base test runner thread panicked".to_owned())?;
         Ok::<_, String>((candidate, base))
     })?;
-    let cand_outcomes = cand_res?;
-    let base_outcomes = base_res?;
+    let mut cand_outcomes = cand_res?;
+    let mut base_outcomes = base_res?;
 
     let mut out = Vec::with_capacity(names.len());
     for (name, source) in sources {
+        // Only the owning file can identify the named test. Ordinary test
+        // helpers may live elsewhere within the same snapshot.
+        let prefix = &plan.owners[source][target];
+        let local = name
+            .strip_prefix(prefix)
+            .unwrap_or(name)
+            .trim_start_matches("::");
+        for (batch, runs) in [(&cand, &mut cand_outcomes), (&base, &mut base_outcomes)] {
+            for outcome in runs.get_mut(name).into_iter().flatten() {
+                batch.check_site(plan.workspace_rel.as_deref(), source, local, outcome);
+            }
+        }
         let mut ev = review::reconcile_counterfactual(
             name,
             ctx.base_sha,
@@ -238,6 +297,56 @@ struct TestBatch<'a> {
 }
 
 impl TestBatch<'_> {
+    fn check_site(
+        &self,
+        workspace_rel: Option<&Path>,
+        source_file: &str,
+        name: &str,
+        outcome: &mut SingleRunOutcome,
+    ) {
+        // Assertion-looking text is provisional until the exact snapshot agrees.
+        if let SingleRunOutcome::AssertionFailure {
+            location: Some(loc),
+            detail,
+        } = outcome
+        {
+            *outcome = SingleRunOutcome::HarnessFailure {
+                location: Some(loc.clone()),
+                detail: detail.clone(),
+            };
+        }
+        let SingleRunOutcome::HarnessFailure {
+            location: Some(location),
+            ..
+        } = outcome
+        else {
+            return;
+        };
+        let Some((file, line, col)) = review::parse_file_line_col(location) else {
+            return;
+        };
+        let rel = Path::new(&file);
+        if rel.extension().is_none_or(|ext| ext != "rs")
+            || rel
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return;
+        }
+        // rustc reports paths relative to the workspace even when invoked from a member.
+        let workspace = workspace_rel.map(|dir| self.root.join(dir));
+        let path = workspace.as_deref().unwrap_or(self.cwd).join(rel);
+        let owner = (path == self.root.join(source_file)).then_some(name);
+        let (Ok(root), Ok(full)) = (canonical(self.root), canonical(&path)) else {
+            return;
+        };
+        if full.starts_with(root) && full.is_file() {
+            if let Ok(source) = std::fs::read_to_string(full) {
+                review::refine_failure(outcome, &source, owner, line, col);
+            }
+        }
+    }
+
     fn run_twice(
         &self,
         names: &[String],
@@ -288,10 +397,10 @@ fn build_target_plan(
 ) -> Result<TargetPlan, String> {
     let root = canonical(ctx.cand_root)?;
     let cwd = canonical(ctx.cand_cwd)?;
-    let packages = if let Some(model) = ctx.meta_json {
+    let (packages, workspace_rel) = if let Some(model) = ctx.meta_json {
         parse_metadata_packages(model, &root)?
     } else if let Some(single) = discover_conventional_single_package(&cwd, &root)? {
-        vec![single]
+        (vec![single], None)
     } else {
         let output = ctx.cargo.metadata_no_deps(ctx.cand_cwd, ctx.cli)?;
         if !output.success() {
@@ -306,6 +415,22 @@ fn build_target_plan(
         .iter()
         .map(|p| (p.rel_dir.clone(), p.name.clone()))
         .collect();
+    let mut test_roots = BTreeMap::new();
+    for pkg in &packages {
+        for target in &pkg.targets {
+            let Ok(path) = target.src_path.strip_prefix(&root) else {
+                continue;
+            };
+            if target.kinds.iter().any(|kind| kind == "test") {
+                let spec = TargetSpec::Named {
+                    package: pkg.name.clone(),
+                    kind: "test".into(),
+                    name: target.name.clone(),
+                };
+                test_roots.insert(spec, path.to_owned());
+            }
+        }
+    }
     let mut owners = BTreeMap::new();
     for file in changed.keys() {
         let path = root.join(file);
@@ -338,6 +463,8 @@ fn build_target_plan(
         )
     };
     Ok(TargetPlan {
+        workspace_rel,
+        test_roots,
         groups,
         pkg_names,
         owners,
@@ -446,10 +573,15 @@ struct MetaPackage {
 fn parse_metadata_packages(
     model: &json::Json,
     canon_root: &Path,
-) -> Result<Vec<MetaPackage>, String> {
+) -> Result<(Vec<MetaPackage>, Option<PathBuf>), String> {
+    let workspace_rel = model
+        .get("workspace_root")
+        .and_then(json::Json::text)
+        .and_then(|path| canonical(Path::new(path)).ok())
+        .and_then(|path| path.strip_prefix(canon_root).ok().map(Path::to_owned));
     let mut out = Vec::new();
     let Some(pkgs) = model.get("packages") else {
-        return Ok(out);
+        return Ok((out, workspace_rel));
     };
     for pkg in pkgs.items() {
         let Some(name) = pkg.get("name").and_then(json::Json::text) else {
@@ -504,7 +636,7 @@ fn parse_metadata_packages(
             targets,
         });
     }
-    Ok(out)
+    Ok((out, workspace_rel))
 }
 
 fn is_lib_kind(kind: &str) -> bool {
@@ -814,15 +946,9 @@ fn resolve_tests_across_targets(
                     "ambiguous",
                 )
             };
-            unresolved.push(CounterfactualEvidence {
-                source_file: file.clone(),
-                test_name: name.clone(),
-                kind: CounterfactualKind::Inconclusive,
-                base_sha: base_sha.to_owned(),
-                location: None,
-                detail,
-                runs: runs.into(),
-            });
+            let mut row = CounterfactualEvidence::unexecuted(file, Some(name), base_sha, &detail);
+            row.runs = runs.into();
+            unresolved.push(row);
         }
     }
     (by_target, unresolved)
@@ -873,9 +999,6 @@ impl TestBatch<'_> {
         };
 
         let missing: Vec<&String> = names.iter().filter(|n| !parsed.contains_key(*n)).collect();
-        if missing.is_empty() {
-            return Ok(parsed);
-        }
         for name in missing {
             let single_args = ["--exact", "--format", "pretty", name.as_str()];
             let single_out = invoke(&single_args)?;
