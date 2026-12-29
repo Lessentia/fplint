@@ -12,6 +12,8 @@ use std::{
 };
 
 pub const REVIEW_SCHEMA_VERSION: usize = 1;
+mod evidence;
+pub use evidence::{macro_changes, refine_failure, MacroChange, Observation};
 
 /// Map `IntegrityKind` to its canonical policy identifier.
 pub fn test_edit_kind_label(kind: &IntegrityKind) -> &'static str {
@@ -54,8 +56,22 @@ pub type TestLineMap = BTreeMap<String, Vec<RangeInclusive<usize>>>;
 
 pub fn collect_test_line_map(sources: &[(String, String)]) -> TestLineMap {
     let mut map = BTreeMap::new();
+    let child_modules = super::rules::cfg_test_child_files(sources);
     for (file, src) in sources {
-        let s = Syntax::new(src);
+        let syntax = if child_modules.contains(file) {
+            None
+        } else if src.contains("test") {
+            Some(Syntax::new(src))
+        } else {
+            continue;
+        };
+        let Some(s) = syntax.filter(|s| !s.test_crate) else {
+            map.insert(
+                file.clone(),
+                std::iter::once(1..=src.lines().count()).collect(),
+            );
+            continue;
+        };
         let mut ranges = Vec::new();
         for item in &s.test_items {
             let start = s.tokens.get(item.start).map_or(0, |t| t.line);
@@ -116,6 +132,7 @@ pub enum SingleRunOutcome {
         location: Option<String>,
         detail: String,
     },
+    Aborted(String),
     CompileError(String),
     TimedOut,
     Inconclusive(String),
@@ -142,19 +159,31 @@ fn classify_failure_section(
     test_lines: &TestLineMap,
 ) -> SingleRunOutcome {
     let section = extract_failure_section(stdout, test_name).unwrap_or(stdout);
-    if section.contains("note: test did not panic as expected") {
-        return SingleRunOutcome::AssertionFailure {
-            location: None,
-            detail: "test did not panic as expected".into(),
-        };
+    let expected_status = format!("test {test_name} - should panic ... FAILED");
+    // Ordinary tests may log a nested test runner's diagnostics.
+    if stdout.lines().any(|line| line == expected_status) {
+        if section
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .and_then(|line| line.strip_prefix("note: test did not panic as expected"))
+            .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(" at "))
+            && !section.contains(" panicked at ")
+        {
+            return SingleRunOutcome::AssertionFailure {
+                location: None,
+                detail: "test did not panic as expected".into(),
+            };
+        }
+        if let Some(note) = extract_should_panic_mismatch(section) {
+            return SingleRunOutcome::HarnessFailure {
+                location: None,
+                detail: note,
+            };
+        }
     }
-    if let Some(note) = extract_should_panic_mismatch(section) {
-        return SingleRunOutcome::AssertionFailure {
-            location: None,
-            detail: note,
-        };
-    }
-    let Some((raw_file, line, col, message)) = parse_panic_header(section) else {
+    let Some((raw_file, line, col, message)) = parse_panic_header(section, test_name) else {
         let fallback = first_meaningful_error(section, stderr);
         return SingleRunOutcome::HarnessFailure {
             location: None,
@@ -163,15 +192,20 @@ fn classify_failure_section(
     };
     let norm_file = raw_file.replace('\\', "/");
     let location = format!("{norm_file}:{line}:{col}");
-    if is_assertion_message(&message) {
+    if norm_file.starts_with("library/test/") || norm_file.contains("/library/test/") {
+        return SingleRunOutcome::HarnessFailure {
+            location: Some(location),
+            detail: message,
+        };
+    }
+    let production = is_production_site(&norm_file, line, prod_files, test_lines);
+    if !production && is_assertion_message(&message) {
         return SingleRunOutcome::AssertionFailure {
             location: Some(location),
             detail: message,
         };
     }
-    if is_production_site(&norm_file, line, prod_files, test_lines)
-        || is_stdlib_runtime_panic(&norm_file, &message)
-    {
+    if production || is_stdlib_runtime_panic(&norm_file, &message) {
         return SingleRunOutcome::ProdPanic {
             location,
             detail: message,
@@ -235,10 +269,7 @@ pub fn parse_test_run(
         ));
     }
     if !exit_ok {
-        return SingleRunOutcome::HarnessFailure {
-            location: None,
-            detail: first_meaningful_error(stderr, stdout),
-        };
+        return SingleRunOutcome::Aborted(first_meaningful_error(stderr, stdout));
     }
     SingleRunOutcome::Inconclusive(first_meaningful_error(stderr, stdout))
 }
@@ -330,9 +361,19 @@ fn extract_should_panic_mismatch(section: &str) -> Option<String> {
 }
 
 /// Supports both Rust >=1.73 (`panicked at file:line:col:\nmsg`) and legacy (`panicked at 'msg', file:line:col`).
-fn parse_panic_header(section: &str) -> Option<(String, usize, usize, String)> {
+fn parse_panic_header(section: &str, test_name: &str) -> Option<(String, usize, usize, String)> {
     let lines: Vec<&str> = section.lines().collect();
+    let thread = format!("thread '{test_name}'");
+    let mut headers = lines
+        .iter()
+        .filter(|line| line.trim_start().starts_with("thread '") && line.contains(" panicked at "));
+    if !headers.next()?.trim_start().starts_with(&thread) || headers.next().is_some() {
+        return None;
+    }
     for (idx, line) in lines.iter().enumerate() {
+        if !line.trim_start().starts_with(&thread) {
+            continue;
+        }
         let Some(after) = line.split_once("panicked at ").map(|(_, r)| r.trim()) else {
             continue;
         };
@@ -394,7 +435,7 @@ fn parse_legacy_multiline_panic(
     None
 }
 
-fn parse_file_line_col(raw: &str) -> Option<(String, usize, usize)> {
+pub(crate) fn parse_file_line_col(raw: &str) -> Option<(String, usize, usize)> {
     let (before_col, col_s) = raw.rsplit_once(':')?;
     let (file, line_s) = before_col.rsplit_once(':')?;
     let line = line_s.parse::<usize>().ok()?;
@@ -473,6 +514,7 @@ impl CounterfactualKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CounterfactualEvidence {
+    pub observation: Observation,
     pub test_name: String,
     pub source_file: String,
     pub kind: CounterfactualKind,
@@ -490,6 +532,7 @@ pub fn reconcile_counterfactual(
     base: &[SingleRunOutcome; 2],
 ) -> CounterfactualEvidence {
     let mk = |kind, location, detail: String, runs: &str| CounterfactualEvidence {
+        observation: Observation::from_runs(base, cand),
         test_name: test_name.to_owned(),
         source_file: String::new(),
         kind,
@@ -509,7 +552,7 @@ pub fn reconcile_counterfactual(
 // the panic headline. It can contain per-run paths or commit IDs. Keep it in the
 // report, but compare the failure kind, source coordinates and headline.
 fn same_observation(first: &SingleRunOutcome, second: &SingleRunOutcome) -> bool {
-    use SingleRunOutcome::{AssertionFailure, ProdPanic};
+    use SingleRunOutcome::{AssertionFailure, HarnessFailure, ProdPanic};
     let (a, b) = match (first, second) {
         (
             AssertionFailure {
@@ -517,6 +560,16 @@ fn same_observation(first: &SingleRunOutcome, second: &SingleRunOutcome) -> bool
                 detail: a,
             },
             AssertionFailure {
+                location: Some(y),
+                detail: b,
+            },
+        )
+        | (
+            HarnessFailure {
+                location: Some(x),
+                detail: a,
+            },
+            HarnessFailure {
                 location: Some(y),
                 detail: b,
             },
@@ -622,7 +675,10 @@ fn classify_base_pair(
             format!("test harness/input failure on base: {detail}"),
             "harness failure",
         ),
-        (SingleRunOutcome::Inconclusive(r), _) | (_, SingleRunOutcome::Inconclusive(r)) => (
+        (SingleRunOutcome::Aborted(r), _)
+        | (_, SingleRunOutcome::Aborted(r))
+        | (SingleRunOutcome::Inconclusive(r), _)
+        | (_, SingleRunOutcome::Inconclusive(r)) => (
             CounterfactualKind::Inconclusive,
             None,
             r.clone(),
@@ -647,6 +703,7 @@ fn outcome_location(o: &SingleRunOutcome) -> Option<String> {
         | SingleRunOutcome::HarnessFailure { location, .. } => location.clone(),
         SingleRunOutcome::ProdPanic { location, .. } => Some(location.clone()),
         SingleRunOutcome::Passed
+        | SingleRunOutcome::Aborted(_)
         | SingleRunOutcome::CompileError(_)
         | SingleRunOutcome::TimedOut
         | SingleRunOutcome::Inconclusive(_) => None,
@@ -659,6 +716,7 @@ fn outcome_detail(o: &SingleRunOutcome) -> String {
         SingleRunOutcome::AssertionFailure { detail, .. }
         | SingleRunOutcome::ProdPanic { detail, .. }
         | SingleRunOutcome::HarnessFailure { detail, .. }
+        | SingleRunOutcome::Aborted(detail)
         | SingleRunOutcome::CompileError(detail)
         | SingleRunOutcome::Inconclusive(detail) => detail.clone(),
         SingleRunOutcome::TimedOut => "timed out".into(),
@@ -930,13 +988,14 @@ impl ReviewReport {
             ));
         }
         for cf in &self.counterfactual {
+            let observations = cf.observation.compact();
             let loc = cf
                 .location
                 .as_deref()
                 .map(|l| format!(" at {l}"))
                 .unwrap_or_default();
             rows.push(format!(
-                "verify {}: {} [{} | {}] ({}){loc} — {}",
+                "verify {}: {} [{} | {}{observations}] ({}){loc} — {}",
                 cf.test_name,
                 cf.kind.label(),
                 cf.kind.link_label(),
@@ -1025,7 +1084,8 @@ impl ReviewReport {
                     base_sha => quote(&c.base_sha),
                     location => c.location.as_deref().map(quote).unwrap_or_else(|| "null".into()),
                     detail => quote(&c.detail),
-                    runs => quote(&c.runs)
+                    runs => quote(&c.runs),
+                    observation => c.observation.json()
                 )),
                 policy_violations => array(&self.policy_violations, |v| quote(v)),
                 errors => array(&self.errors, |e| quote(e)),
@@ -1300,28 +1360,27 @@ mod tests {
         );
     }
 
+    fn test_evidence(name: &str, base: SingleRunOutcome) -> CounterfactualEvidence {
+        reconcile_counterfactual(
+            name,
+            "abc",
+            &[SingleRunOutcome::Passed, SingleRunOutcome::Passed],
+            &[base.clone(), base],
+        )
+    }
+
     #[test]
     fn next_action_notes_supplementary_unchanged_tests_when_regression_is_confirmed() {
         let mut rep = ReviewReport {
             counterfactual: vec![
-                CounterfactualEvidence {
-                    source_file: "tests/a.rs".into(),
-                    test_name: "smoke".into(),
-                    kind: CounterfactualKind::UnchangedBehavior,
-                    base_sha: "abc".into(),
-                    location: None,
-                    detail: "passed on base".into(),
-                    runs: "2/2".into(),
-                },
-                CounterfactualEvidence {
-                    source_file: "tests/a.rs".into(),
-                    test_name: "boundary".into(),
-                    kind: CounterfactualKind::ConfirmedRegressionAssertion,
-                    base_sha: "abc".into(),
-                    location: Some("tests/a.rs:10:5".into()),
-                    detail: "assertion failed".into(),
-                    runs: "2/2".into(),
-                },
+                test_evidence("smoke", SingleRunOutcome::Passed),
+                test_evidence(
+                    "boundary",
+                    SingleRunOutcome::AssertionFailure {
+                        location: Some("tests/a.rs:10:5".into()),
+                        detail: "assertion failed".into(),
+                    },
+                ),
             ],
             ..ReviewReport::default()
         };
@@ -1394,24 +1453,20 @@ mod tests {
     fn next_action_keeps_confirmed_regression_primary_when_secondary_inconclusive_exists() {
         let mut rep = ReviewReport {
             counterfactual: vec![
-                CounterfactualEvidence {
-                    source_file: "tests/a.rs".into(),
-                    test_name: "secondary_inc".into(),
-                    kind: CounterfactualKind::Inconclusive,
-                    base_sha: "abc".into(),
-                    location: None,
-                    detail: "harness failure".into(),
-                    runs: "harness failure".into(),
-                },
-                CounterfactualEvidence {
-                    source_file: "tests/a.rs".into(),
-                    test_name: "real_reg".into(),
-                    kind: CounterfactualKind::ConfirmedRegressionProdPanic,
-                    base_sha: "abc".into(),
-                    location: Some("src/eval.rs:10:5".into()),
-                    detail: "index out of bounds".into(),
-                    runs: "2/2".into(),
-                },
+                test_evidence(
+                    "secondary_inc",
+                    SingleRunOutcome::HarnessFailure {
+                        location: None,
+                        detail: "harness failure".into(),
+                    },
+                ),
+                test_evidence(
+                    "real_reg",
+                    SingleRunOutcome::ProdPanic {
+                        location: "src/eval.rs:10:5".into(),
+                        detail: "index out of bounds".into(),
+                    },
+                ),
             ],
             ..ReviewReport::default()
         };

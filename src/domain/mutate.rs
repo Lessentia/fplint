@@ -43,6 +43,35 @@ pub enum TestRun {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graft_keeps_restricted_test_modules_in_their_macro_scopes() {
+        let file = "src/domain/review.rs";
+        for visibility in ["pub(crate)", "pub(super)", "pub(in crate::domain)"] {
+            for gate in ["outer", "inner"] {
+                let (outer, inner) = if gate == "outer" {
+                    ("#[cfg(test)]", "")
+                } else {
+                    ("", "#![cfg(test)]")
+                };
+                let mut base = include_str!("review.rs").to_owned();
+                for (name, value) in [("first", 1), ("second", 2)] {
+                    base.push_str(&format!(
+                        "\nmacro_rules! sample {{ () => {{ {value} }} }}\n\
+                         {outer} {visibility} mod {name} {{ {inner}\n\
+                         pub const EXPECTED: usize = sample!();\n}}\n"
+                    ));
+                }
+                let after = base.replace("= sample!();", "= sample!() + 1;");
+                let graft = prior_implementation(file, Some(&base), Some(&after));
+                assert!(
+                    graft.source.as_deref() == Some(&after),
+                    "{visibility} {gate}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn changed_lines_only() {
         let src = "fn price(x:i32)->bool{\n // true\n x >= 1\n}";
@@ -613,6 +642,15 @@ fn item_key(s: &Syntax, item: &std::ops::Range<usize>) -> Vec<String> {
     while s.text(first) == "#" {
         let Some(end) = s.mate(first + 1) else { break };
         first = end + 1;
+    }
+    // The name must participate even when pub(in ...) spans the entire prefix.
+    if s.text(first) == "pub" {
+        first += 1;
+        if s.text(first) == "(" {
+            if let Some(end) = s.mate(first) {
+                first = end + 1;
+            }
+        }
     }
     let mut key = module_path(s, first)
         .into_iter()

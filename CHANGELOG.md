@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2 (unreleased)
+
+### Fixed
+- `fplint review` now checks assertion locations in nested tests and helpers, including assertions with custom messages. Ambiguous panic sites remain inconclusive.
+- Review discovers changed macro-generated tests by comparing Cargo test inventories and reports the observed runs in JSON.
+- Review keeps restricted-visibility test modules in their original macro scopes. For a macro with a single owning target, the JSON observation records an overlaid base build failure or timeout.
+
+### Changed
+- Stricter evidence checks can make a previously confirmed regression inconclusive. Examples include an assertion hidden by a helper macro, a qualified third-party assertion macro and a panic message that differs from `#[should_panic(expected = "...")]`.
+
 ## 0.9.1 — 2026-12-06
 
 ### Fixed

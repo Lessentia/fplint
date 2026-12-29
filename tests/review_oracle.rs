@@ -98,6 +98,254 @@ impl Drop for Repo {
 
 const SAMPLE_PACKAGE: &str = "[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n";
 
+// Exercise libtest on the real package, including its out-of-line module tree.
+fn copy_sources(repo: &Repo, path: &Path) {
+    if path.is_dir() {
+        for entry in fs::read_dir(path).unwrap() {
+            copy_sources(repo, &entry.unwrap().path());
+        }
+    } else {
+        repo.write(
+            &format!("ws/member/{}", path.display()),
+            &fs::read_to_string(path).unwrap(),
+        );
+    }
+}
+
+fn self_review_repo() -> Repo {
+    let repo = Repo::new("self-review");
+    for path in ["src", "Cargo.toml", "Cargo.lock", "clippy.toml"] {
+        copy_sources(&repo, Path::new(path));
+    }
+    repo.write(
+        "ws/Cargo.toml",
+        "[workspace]\nmembers=['member']\nresolver='2'\n",
+    );
+    repo
+}
+
+#[test]
+fn review_records_a_macro_test_build_failure_on_the_overlaid_base() {
+    let repo = self_review_repo();
+    repo.commit_all("before adding a new policy entry point");
+    let file = "ws/member/src/domain/review.rs";
+    let mut source = fs::read_to_string("src/domain/review.rs").unwrap();
+    source.push_str(
+        r#"
+fn blocks_deletion() -> bool { blocks_test_edit(&["all".into()], "deleted") }
+#[cfg(test)] mod deletion {
+    macro_rules! policy {
+        ($name:ident) => { #[test] fn $name() { assert!(super::blocks_deletion()); } };
+    }
+    policy!(deletion_is_blocked);
+}
+"#,
+    );
+    repo.write(file, &source);
+    let out = Command::new(env!("CARGO_BIN_EXE_fplint"))
+        .current_dir(repo.0.join("ws/member"))
+        .args(["review", "HEAD", "--format", "json", "--require-regression"])
+        .output()
+        .unwrap();
+    let raw = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{raw}");
+    let report = json::parse(&raw).unwrap();
+    let rows = report.get("counterfactual").unwrap().items();
+    assert_eq!(rows.len(), 1, "missing macro build evidence\n{raw}");
+    let row = &rows[0];
+    assert_eq!(row.get("status").unwrap().text(), Some("inconclusive"));
+    let obs = row.get("observation").unwrap();
+    assert_eq!(obs.get("base_reason").unwrap().text(), Some("build-failed"));
+    let base = obs.get("base").unwrap().items();
+    assert_eq!(base.len(), 1);
+    assert_eq!(base[0].text(), Some("build-failed"));
+    assert!(obs.get("candidate").unwrap().items().is_empty());
+}
+
+#[test]
+fn review_matches_exact_nested_assertions_and_macro_tests_in_fplint() {
+    let repo = self_review_repo();
+    let file = "ws/member/src/domain/review.rs";
+    let original = fs::read_to_string("src/domain/review.rs").unwrap();
+    let candidate = format!(
+        "{original}{}",
+        r#"
+#[cfg(test)] mod probes;
+#[cfg(test)] mod unit_helpers { pub mod sub; }
+pub(crate) mod gated {
+    #![cfg(test)]
+    pub fn setup() {
+        if !super::blocks_test_edit(&["all".into()], "deleted") { panic!("bad test setup"); }
+    }
+}
+"#
+    );
+    let broken = candidate.replace("k == \"all\" || ", "");
+    assert_ne!(candidate, broken);
+    let probes = "ws/member/src/domain/review/probes.rs";
+    repo.write(
+        "ws/member/src/domain/review/unit_helpers/sub.rs",
+        r#"pub fn assert_policy() {
+            assert!(super::super::blocks_test_edit(&["all".into()], "deleted"));
+        }
+        pub fn setup() {
+            if !super::super::blocks_test_edit(&["all".into()], "deleted") {
+                panic!("fixture unavailable");
+            }
+        }"#,
+    );
+    let before = r#"
+use super::blocks_test_edit;
+mod nested {
+    use super::*;
+    macro_rules! test {
+        ($name:ident, $policy:literal) => {
+            #[test] fn $name() { assert!(blocks_test_edit(&[$policy.into()], "deleted")); }
+        };
+    }
+    test!(stable, "deleted");
+    test!(already_red, "all");
+}
+mod other {
+    pub fn assert_policy() { assert!(super::blocks_test_edit(&["all".into()], "deleted")); }
+    #[test] pub fn enclosing() {
+        fn inner() { assert!(super::blocks_test_edit(&["all".into()], "deleted")); }
+        inner();
+    }
+    #[test] fn edge() { panic!("unrelated namesake"); }
+    #[test] pub fn borrowed() { assert!(super::blocks_test_edit(&["all".into()], "deleted")); }
+}
+"#;
+    repo.write(file, &broken);
+    repo.write(probes, before);
+    repo.commit_all("policy regression with a pre-existing red neighbour");
+    repo.write(file, &candidate);
+    let after = before.replace(
+        "test!(stable, \"deleted\");",
+        r#"
+    test!(stable, "all");
+    test!(fresh, "all");
+    #[test] fn edge() { let _ = "é"; assert!(blocks_test_edit(&["all".into()], "deleted"), "wildcard lost"); }
+    #[test] fn spoof() { if !blocks_test_edit(&["all".into()], "deleted") { panic!("assertion failed: fake"); } }
+    #[test] fn weak() { assert!(blocks_test_edit(&["deleted".into()], "deleted")); }
+    #[test] fn borrowed() { super::other::borrowed(); }
+    #[test] fn borrowed_nested() { super::other::enclosing(); }
+    #[test] fn parent_helper() { super::other::assert_policy(); }
+    #[test] fn remote_helper() { super::super::unit_helpers::sub::assert_policy(); }
+    #[test] fn inner_setup() { super::super::gated::setup(); }
+    #[test] fn setup() { super::super::unit_helpers::sub::setup(); }
+    #[test] fn relative() { std::assert!(blocks_test_edit(&["all".into()], "deleted"), "custom"); }
+    fn exercise() { core::assert_eq!(blocks_test_edit(&["all".into()], "deleted"), true); }
+    #[test] fn helper() { exercise(); }
+    #[test] #[should_panic] fn logged() {
+        println!("starting check");
+        if blocks_test_edit(&["all".into()], "deleted") { panic!("yes"); }
+    }
+    #[test] #[should_panic(expected = "yes")] fn mismatch() {
+        if blocks_test_edit(&["all".into()], "deleted") { panic!("yes"); }
+        panic!("something else");
+    }
+    std::thread_local! { static X: u8 = 2; }
+    #[doc = concat!("Test", " constant")]
+    const _: &str = concat!("a", "b");
+    const _: &str = stringify!(not_a_test);
+    const _: () = { assert!(true); };
+    static CASES: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| vec!["a"]);
+    macro_rules! check {
+        ($name:ident, $expect:expr) => {
+            #[test] pub fn $name() { ::core::assert_eq!(blocks_test_edit(&["all".into()], "deleted"), $expect); }
+        };
+    }
+    check!(qualified, true);
+    #[track_caller]
+    fn fixture() -> bool {
+        if !blocks_test_edit(&["all".into()], "deleted") { panic!("assertion failed: bad setup"); }
+        true
+    }
+    check!(tracked, fixture());
+"#,
+    ).replace("test!(already_red, \"all\");", "test!(already_red, \"all\" ,);")
+        .replace("$policy:literal)", "$policy:literal $(,)?)");
+    repo.write(probes, &after);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fplint"));
+    #[cfg(unix)]
+    {
+        // Exercise the same path alias that /var/folders has on macOS.
+        let alias = repo.0.with_extension("tmp");
+        std::os::unix::fs::symlink(std::env::temp_dir(), &alias).unwrap();
+        command.env("TMPDIR", &alias);
+    }
+    let out = command
+        .current_dir(repo.0.join("ws/member"))
+        .args(["review", "HEAD", "--format", "json"])
+        .output()
+        .unwrap();
+    #[cfg(unix)]
+    fs::remove_file(repo.0.with_extension("tmp")).unwrap();
+    let raw = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{raw}");
+    let report = json::parse(&raw).unwrap();
+    let rows = report.get("counterfactual").unwrap().items();
+    // The inner Git commit has a new timestamp on each run. Keep it out of
+    // the panic headline that the outer review compares for repeatability.
+    assert_eq!(rows.len(), 18, "missing nested test evidence\n{raw}");
+    for (name, expected, original) in [
+        ("edge", "confirmed-regression (assertion)", "not-requested"),
+        ("fresh", "confirmed-regression (assertion)", "absent"),
+        ("stable", "confirmed-regression (assertion)", "passed-twice"),
+        ("already_red", "inconclusive", "not-clean"),
+        ("spoof", "inconclusive", "not-requested"),
+        ("borrowed", "inconclusive", "not-requested"),
+        ("borrowed_nested", "inconclusive", "not-requested"),
+        (
+            "parent_helper",
+            "confirmed-regression (assertion)",
+            "not-requested",
+        ),
+        (
+            "remote_helper",
+            "confirmed-regression (assertion)",
+            "not-requested",
+        ),
+        ("inner_setup", "inconclusive", "not-requested"),
+        ("setup", "inconclusive", "not-requested"),
+        ("tracked", "inconclusive", "absent"),
+        (
+            "relative",
+            "confirmed-regression (assertion)",
+            "not-requested",
+        ),
+        (
+            "helper",
+            "confirmed-regression (assertion)",
+            "not-requested",
+        ),
+        (
+            "logged",
+            "confirmed-regression (assertion)",
+            "not-requested",
+        ),
+        ("mismatch", "inconclusive", "not-requested"),
+        ("qualified", "confirmed-regression (assertion)", "absent"),
+        ("weak", "unchanged-behavior", "not-requested"),
+    ] {
+        let path = format!("domain::review::probes::nested::{name}");
+        let row = rows
+            .iter()
+            .find(|r| r.get("test").unwrap().text() == Some(&path))
+            .unwrap_or_else(|| panic!("missing {path} in {raw}"));
+        assert_eq!(
+            row.get("status").unwrap().text(),
+            Some(expected),
+            "{path}\n{raw}"
+        );
+        let obs = row.get("observation").unwrap();
+        assert_eq!(obs.get("original").unwrap().text(), Some(original), "{raw}");
+        assert_eq!(obs.get("base").unwrap().items().len(), 2);
+        assert_eq!(obs.get("candidate").unwrap().items().len(), 2);
+    }
+}
+
 fn evidence<'a>(report: &'a json::Json, file: &str) -> &'a json::Json {
     report
         .get("counterfactual")

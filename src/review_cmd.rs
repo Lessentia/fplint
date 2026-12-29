@@ -639,6 +639,8 @@ fn diff_line_snippet(old: Option<&str>, new: Option<&str>, line: usize) -> Strin
 }
 
 struct TestOverlay {
+    skipped_macros: Vec<String>,
+    macros: BTreeMap<String, Vec<review::MacroChange>>,
     tests: BTreeMap<String, Vec<String>>,
     grafted: BTreeMap<String, String>,
     test_files: Vec<String>,
@@ -648,6 +650,8 @@ struct TestOverlay {
 impl TestOverlay {
     fn from_changes(bundle: DiffBundle, test_modules: &BTreeSet<String>) -> Self {
         let mut overlay = Self {
+            skipped_macros: Vec::new(),
+            macros: BTreeMap::new(),
             tests: BTreeMap::new(),
             grafted: BTreeMap::new(),
             test_files: Vec::new(),
@@ -660,7 +664,25 @@ impl TestOverlay {
                 overlay.tests.insert(path.clone(), prior.tests);
             }
             let is_test_crate = path.starts_with("tests/") || path.contains("/tests/");
-            if is_test_crate || test_modules.contains(path) {
+            let whole = is_test_crate || test_modules.contains(path);
+            let transplanted = if whole { &ch.new_src } else { &prior.source };
+            if let Some(src) = ch.new_src.as_deref().filter(|s| s.contains('!')) {
+                let old = ch.old_src.as_deref().unwrap_or("");
+                let mut probes = review::macro_changes(old, src, whole);
+                if !probes.is_empty() && !whole {
+                    let grafted =
+                        review::macro_changes(old, transplanted.as_deref().unwrap_or(""), false);
+                    if probes.iter().any(|p| !grafted.contains(p)) {
+                        overlay.skipped_macros.push(path.clone());
+                        probes.retain(|p| grafted.contains(p));
+                    }
+                }
+                if !probes.is_empty() {
+                    overlay.tests.entry(path.clone()).or_default();
+                    overlay.macros.insert(path.clone(), probes);
+                }
+            }
+            if whole {
                 overlay.test_files.push(path.clone());
             } else if prior.source != ch.old_src {
                 if let Some(source) = prior.source {
@@ -681,6 +703,16 @@ fn run_counterfactual_review(
     cli: &Config,
     report: &mut ReviewReport,
 ) -> Result<(), String> {
+    for file in &overlay.skipped_macros {
+        report
+            .counterfactual
+            .push(CounterfactualEvidence::unexecuted(
+                file,
+                None,
+                &range.base_sha,
+                "changed test macro cannot be overlaid separately from production code",
+            ));
+    }
     if overlay.tests.is_empty() {
         return Ok(());
     }
@@ -693,6 +725,11 @@ fn run_counterfactual_review(
         copy_dir(repo_root, &cand_root).map_err(|e| format!("copy candidate: {e}"))?;
     }
     copy_tree(repo_root, &range.base_sha, &base_root)?;
+    let pristine = temp.join("pristine");
+    if !overlay.macros.is_empty() {
+        fs::create_dir(&pristine).map_err(|e| e.to_string())?;
+        copy_tree(repo_root, &range.base_sha, &pristine)?;
+    }
 
     let (mut prod_files, mut base_test_lines) = apply_base_overlays(
         repo_root,
@@ -714,6 +751,8 @@ fn run_counterfactual_review(
     add_sub_rel_aliases(sub_rel, &mut cand_prod_files, &mut cand_test_lines)?;
 
     let ctx = RunContext {
+        pristine: &pristine,
+        macros: &overlay.macros,
         cargo: &cargo,
         meta_json: meta_json.as_ref(),
         cand_root: &cand_root,
@@ -837,9 +876,7 @@ fn collect_inline_test_lines(
     for rel in prod_files {
         let p = root.join(rel);
         if let Ok(src) = fs::read_to_string(p) {
-            if src.contains("test") {
-                sources.push((rel.clone(), src));
-            }
+            sources.push((rel.clone(), src));
         }
     }
     Ok(review::collect_test_line_map(&sources))
