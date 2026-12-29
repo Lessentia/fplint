@@ -86,4 +86,4 @@ If a test is missing from the report, check how it is declared. A confirmed diff
 
 ## License
 
-Fplint 0.9.1 is source-available under the [Quiet Latch Source-Available Non-Commercial License (No Code Reuse)](LICENSE). You may read the source and build and run unmodified copies for non-commercial use. Code reuse and redistribution are prohibited. Commercial use requires a paid license.
+Fplint 0.9.2 is source-available under the [Quiet Latch Source-Available Non-Commercial License (No Code Reuse)](LICENSE). You may read the source and build and run unmodified copies for non-commercial use. Code reuse and redistribution are prohibited. Commercial use requires a paid license.

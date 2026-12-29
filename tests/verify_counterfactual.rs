@@ -20,7 +20,7 @@ impl Drop for Repo {
     }
 }
 impl Repo {
-    fn new(old: &str, new: &str) -> Self {
+    fn empty() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "cf-test-{}-{}",
@@ -28,7 +28,10 @@ impl Repo {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&dir).unwrap();
-        let repo = Self(dir);
+        Self(dir)
+    }
+    fn new(old: &str, new: &str) -> Self {
+        let repo = Self::empty();
         fs::create_dir(repo.0.join("src")).unwrap();
         fs::write(
             repo.0.join("Cargo.toml"),
@@ -74,6 +77,12 @@ impl Repo {
             .current_dir(&self.0);
         command
     }
+}
+fn schema_output(mut command: Command) -> Output {
+    // A caller's Cargo config intentionally disables direct test execution.
+    // Unsetting CARGO_HOME would still pick up $HOME/.cargo/config.toml.
+    let home = Repo::empty();
+    command.env("CARGO_HOME", &home.0).output().unwrap()
 }
 fn checked_output(output: Output, code: i32) -> String {
     let text = format!(
@@ -197,6 +206,31 @@ fn boundary_fixture(count: usize, covered: usize) -> Repo {
 }
 
 #[test]
+fn schema_fixture_isolates_the_callers_cargo_config() {
+    let _guard = VERIFY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let caller = Repo::empty();
+    fs::write(caller.0.join("config.toml"), "[net]\noffline = true\n").unwrap();
+    let repo = boundary_fixture(2, 2);
+    let configured = || {
+        let mut cmd = repo.command("--mutate");
+        cmd.env("CARGO_HOME", &caller.0);
+        cmd
+    };
+    let text = checked_output(configured().output().unwrap(), 0);
+    assert!(
+        text.contains("0 schema executions in 0 batches, 2 individual compilations"),
+        "{text}"
+    );
+    let text = checked_output(schema_output(configured()), 0);
+    assert!(
+        text.contains("2 schema executions in 1 batches, 0 individual compilations"),
+        "{text}"
+    );
+}
+
+#[test]
 fn schema_performance_and_unchanged_workspace() {
     let _guard = VERIFY
         .lock()
@@ -205,7 +239,7 @@ fn schema_performance_and_unchanged_workspace() {
         let repo = boundary_fixture(count, count);
         let before = snapshot(&repo.0);
         let started = Instant::now();
-        let text = checked_output(repo.command("--mutate").output().unwrap(), 0);
+        let text = checked_output(schema_output(repo.command("--mutate")), 0);
         let seconds = started.elapsed().as_secs_f64();
         eprintln!("{count} mutants in {seconds:.3}s");
         assert!(
@@ -300,7 +334,7 @@ impl Number {
         &format!("pub fn gate(x: Number) -> bool {{ x.checked_add(0) }}\npub fn not_set() -> bool {{ !true }}\n{tests}"),
         &format!("pub fn gate(x: Number) -> bool {{ x.checked_add(1) && true }}\npub fn not_set() -> bool {{ !false }}\n{tests}"),
     );
-    let text = checked_output(repo.command("--mutate").output().unwrap(), 2);
+    let text = checked_output(schema_output(repo.command("--mutate")), 2);
     assert!(
         text.contains("3 killed, 0 survived") && text.contains("1 uncompilable, 0 timed out"),
         "{text}"
@@ -321,7 +355,7 @@ fn a_doctest_can_be_the_only_test_that_kills_a_mutant() {
         &format!("{doc}{BASE}"),
         &format!("{doc}pub fn discount(n:u32)->bool {{ n >= 10 }}"),
     );
-    let text = checked_output(repo.command("--mutate").output().unwrap(), 0);
+    let text = checked_output(schema_output(repo.command("--mutate")), 0);
     assert!(text.contains("1 killed, 0 survived"), "{text}");
     assert!(
         text.contains("0 schema executions in 0 batches, 1 individual compilations"),
@@ -334,11 +368,9 @@ fn schema_runs_on_multi_crate_workspace_with_dependencies_and_doc_comments() {
     let _guard = VERIFY
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let dir = std::env::temp_dir().join(format!("cf-multidep-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("helper/src")).unwrap();
-    fs::create_dir_all(dir.join("app/src")).unwrap();
-    let repo = Repo(dir);
+    let repo = Repo::empty();
+    fs::create_dir_all(repo.0.join("helper/src")).unwrap();
+    fs::create_dir_all(repo.0.join("app/src")).unwrap();
     fs::write(
         repo.0.join("Cargo.toml"),
         "[workspace]\nmembers = [\"helper\", \"app\"]\nresolver = \"2\"\n",
@@ -375,12 +407,9 @@ fn schema_runs_on_multi_crate_workspace_with_dependencies_and_doc_comments() {
     repo.git(&["add", "."]);
     repo.git(&["commit", "-qm", "fix"]);
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fplint"));
-    cmd.args([
-        "verify", "--mutate", "--base", "HEAD~1", "--jobs", "2", "--", "-p", "app",
-    ])
-    .current_dir(&repo.0);
-    let text = checked_output(cmd.output().unwrap(), 0);
+    let mut cmd = repo.command("--mutate");
+    cmd.args(["--", "-p", "app"]);
+    let text = checked_output(schema_output(cmd), 0);
     assert!(text.contains("1 killed, 0 survived"), "{text}");
     assert!(
         text.contains("1 schema executions in 1 batches, 0 individual compilations"),
